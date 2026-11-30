@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Thermal tanks — 2,002 OGI frames of oil and gas storage tanks</title>
+  <meta name="description" content="2,002 thermal (OGI / FLIR GF320) images of oil and gas storage tanks from Earthworks, licensed CC BY 3.0. Browse by palette and source video.">
+  <meta name="theme-color" content="#12110e">
+  <meta property="og:title" content="Thermal tanks dataset">
+  <meta property="og:description" content="2,002 thermal images of oil and gas storage tanks, FLIR GF320 optical gas imaging, CC BY 3.0 (Earthworks).">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://osperity-inc.github.io/thermal-tanks-dataset/">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to images</a>
+  <header class="site-header">
+    <div class="wrap header-grid">
+      <div>
+        <p class="eyebrow">Optical gas imaging · FLIR GF320</p>
+        <h1>Thermal tanks</h1>
+        <p class="lede">
+          2,002 thermal frames of oil and gas storage tanks, tank batteries, and terminals.
+          Earthworks filmed them and released the videos under CC BY 3.0. Every frame links
+          back to the source video at the moment it was taken.
+        </p>
+      </div>
+      <dl class="stats">
+        <div><dt>Images</dt><dd id="stat-images">2,002</dd></div>
+        <div><dt>Source videos</dt><dd id="stat-videos">367</dd></div>
+        <div><dt>Grayscale</dt><dd id="stat-gray">1,830</dd></div>
+        <div><dt>False color</dt><dd id="stat-color">172</dd></div>
+      </dl>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <div class="wrap">
+      <form id="filters" role="search">
+        <label class="field">
+          <span>Search filename</span>
+          <input id="q" type="search" name="q" placeholder="ew_… or a video id" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="field">
+          <span id="palette-label">Palette</span>
+          <div class="palette" role="radiogroup" aria-labelledby="palette-label">
+            <button type="button" data-palette="" aria-pressed="true">All</button>
+            <button type="button" data-palette="grayscale OGI" aria-pressed="false">Grayscale</button>
+            <button type="button" data-palette="false-color OGI (ironbow/rainbow)" aria-pressed="false">False color</button>
+          </div>
+        </div>
+        <label class="field">
+          <span>Source video</span>
+          <select id="video" name="video">
+            <option value="">All source videos</option>
+          </select>
+        </label>
+      </form>
+    </div>
+  </div>
+
+  <main id="main">
+    <div class="wrap">
+      <div class="countrow">
+        <p id="count" class="countline" aria-live="polite">Loading catalog…</p>
+        <button type="button" id="clear" hidden>Clear filters</button>
+      </div>
+      <div id="grid" class="grid"></div>
+      <p id="empty" class="empty" hidden>No frames match this search or filter.</p>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p>
+        Images are © <a href="https://earthworks.org/">Earthworks</a> and licensed under
+        <a rel="license" href="https://creativecommons.org/licenses/by/3.0/">Creative Commons Attribution 3.0 Unported (CC BY 3.0)</a>.
+        They are frames from Earthworks optical gas imaging videos shot with a FLIR GF320.
+        When you use an image, credit Earthworks, link to the timestamped source video listed for that frame,
+        and link to the CC BY 3.0 license. Do not imply that Earthworks endorses you or your use.
+      </p>
+      <p>
+        Full-resolution files and per-image credits live in the
+        <a href="https://github.com/osperity-inc/thermal-tanks-dataset">source repository</a>
+        (<a href="manifest.csv">manifest.csv</a>).
+      </p>
+    </div>
+  </footer>
+
+  <dialog id="lightbox" aria-labelledby="lb-title">
+    <div class="lb">
+      <div class="lb-figure">
+        <button type="button" class="nav prev" id="lb-prev" aria-label="Previous image">‹</button>
+        <img id="lb-image" alt="">
+        <button type="button" class="nav next" id="lb-next" aria-label="Next image">›</button>
+      </div>
+      <div class="lb-meta">
+        <div class="lb-top">
+          <p id="lb-position" class="eyebrow"></p>
+          <button type="button" class="close" id="lb-close">Close</button>
+        </div>
+        <h2 id="lb-title"></h2>
+        <p id="lb-source" class="source-name"></p>
+        <a id="lb-link" target="_blank" rel="noopener noreferrer"></a>
+        <dl class="meta">
+          <div><dt>Palette</dt><dd id="lb-palette"></dd></div>
+          <div><dt>Dimensions</dt><dd id="lb-size"></dd></div>
+          <div>
+            <dt>SHA-256</dt>
+            <dd class="hash"><code id="lb-sha"></code><button type="button" id="lb-copy">Copy</button></dd>
+          </div>
+          <div><dt>License</dt><dd id="lb-license"></dd></div>
+        </dl>
+        <p class="lb-hint">Left and right arrows move between frames. Escape closes.</p>
+      </div>
+    </div>
+  </dialog>
+
+  <noscript>
+    <p class="noscript">This gallery needs JavaScript to filter and open images. The files are in the repository under <code>images/</code>, with credits in <code>manifest.csv</code>.</p>
+  </noscript>
+  <script src="app.js"></script>
+</body>
+</html>

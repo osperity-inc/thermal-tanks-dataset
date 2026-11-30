@@ -1,0 +1,30 @@
+Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+
+Copyright Earthworks.
+
+The images in this repository are frames from optical gas imaging videos that
+Earthworks published on YouTube under the Creative Commons Attribution
+license. This dataset is released under the same terms:
+
+https://creativecommons.org/licenses/by/3.0/
+
+You may share and adapt the images for any purpose, including commercially,
+provided you give appropriate credit. Credit must not suggest that Earthworks
+endorses you or your use.
+
+How to attribute an image:
+
+    Thermal image by Earthworks, from "<source_name>" (<source_url>),
+    licensed under CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/).
+
+Use the source_name and source_url columns in manifest.csv. Those columns
+identify the Earthworks video and the timestamp the frame was taken from.
+Name the creator as Earthworks. The frames often already show an Earthworks
+mark; leave that mark in place when you redistribute the file unchanged.
+
+The full legal code is at:
+
+https://creativecommons.org/licenses/by/3.0/legalcode
+
+Names such as FLIR, GF320, and YouTube belong to their owners. This license
+covers the Earthworks imagery, not those trademarks.

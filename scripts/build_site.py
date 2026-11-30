@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""Verify the dataset and assemble dist/ for GitHub Pages.
+
+Reads manifest.csv and images/, checks every published frame, writes a
+gallery catalog, and generates small JPEG thumbnails. The default mode
+refuses to build unless all 2,002 main-set images are present and match
+the manifest. --partial is only for a local preview before every file
+has arrived.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+EXPECTED_COUNT = 2002
+PALETTES = {
+    "grayscale OGI",
+    "false-color OGI (ironbow/rainbow)",
+}
+REQUIRED_COLUMNS = [
+    "filename",
+    "source_url",
+    "source_name",
+    "license",
+    "width",
+    "height",
+    "sha256",
+    "kind",
+    "palette",
+    "flag",
+]
+TITLE_PREFIX = "Earthworks YouTube OGI video (FLIR GF320, MWIR): "
+THUMB_MAX = 400
+SITE_FILES = ("index.html", "styles.css", "app.js", "favicon.svg")
+
+
+def die(message: str) -> None:
+    print(f"error: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def short_title(source_name: str) -> str:
+    title = source_name
+    if title.startswith(TITLE_PREFIX):
+        title = title[len(TITLE_PREFIX) :]
+    title = re.sub(r"\s*\[uploaded \d+\]\s*$", "", title).strip()
+    return title
+
+
+def video_id_from_url(url: str) -> str:
+    match = re.search(r"[?&]v=([^&#]+)", url)
+    if not match:
+        die(f"source URL has no video id: {url}")
+    return match.group(1)
+
+
+def timestamp_seconds(url: str) -> int:
+    match = re.search(r"[?&]t=(\d+)", url)
+    if not match:
+        die(f"source URL has no timestamp: {url}")
+    return int(match.group(1))
+
+
+def load_rows(manifest_path: Path) -> list[dict[str, str]]:
+    if not manifest_path.is_file():
+        die(f"manifest not found: {manifest_path}")
+    with manifest_path.open(newline="", encoding="utf-8-sig") as handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames is None:
+            die("manifest.csv has no header")
+        missing = [name for name in REQUIRED_COLUMNS if name not in reader.fieldnames]
+        if missing:
+            die(f"manifest.csv is missing columns: {', '.join(missing)}")
+        rows = list(reader)
+    if not rows:
+        die("manifest.csv has no rows")
+    return rows
+
+
+def is_main_row(row: dict[str, str]) -> bool:
+    return (
+        row["flag"].strip() == ""
+        and row["filename"].startswith("images/")
+        and "CC BY 3.0" in row["license"]
+        and "Earthworks" in row["license"]
+        and row["kind"] == "video_frame"
+    )
+
+
+def make_thumb(job: tuple[Path, Path]) -> None:
+    source, dest = job
+    with Image.open(source) as image:
+        image = image.convert("RGB")
+        image.thumbnail((THUMB_MAX, THUMB_MAX), Image.Resampling.LANCZOS)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        image.save(dest, "JPEG", quality=58, optimize=True, progressive=True)
+
+
+def build(manifest_path: Path, images_dir: Path, partial: bool) -> None:
+    rows = load_rows(manifest_path)
+    rejected = [row["filename"] for row in rows if not is_main_row(row)]
+    if rejected and not partial:
+        die(
+            f"manifest.csv has {len(rejected)} rows that are not published "
+            "main-set images (non-empty flag, unverified license, or a path "
+            "outside images/)"
+        )
+    main_rows = [row for row in rows if is_main_row(row)]
+    if not partial and len(main_rows) != EXPECTED_COUNT:
+        die(f"expected {EXPECTED_COUNT} main-set rows, found {len(main_rows)}")
+
+    if not images_dir.is_dir():
+        die(f"images directory not found: {images_dir}")
+
+    extras = sorted(
+        path.name
+        for path in images_dir.iterdir()
+        if path.is_file() and path.suffix.lower() not in {".jpg", ".jpeg"}
+    )
+    if extras and not partial:
+        die(f"unexpected files in images/: {', '.join(extras[:8])}")
+
+    titles_for_video: dict[str, set[str]] = defaultdict(set)
+    prepared: list[dict] = []
+    seen_files: set[str] = set()
+    seen_sha: set[str] = set()
+
+    for row in main_rows:
+        filename = row["filename"].replace("\\", "/")
+        file_name = Path(filename).name
+        if filename != f"images/{file_name}":
+            die(f"filename must be images/<name>.jpg, got {filename}")
+        if not re.fullmatch(r"ew_.+_t\d+s\.jpg", file_name):
+            die(f"unexpected image name: {file_name}")
+        if file_name in seen_files:
+            die(f"duplicate filename: {file_name}")
+        seen_files.add(file_name)
+
+        palette = row["palette"].strip()
+        if palette not in PALETTES:
+            die(f"{file_name} has unknown palette {palette!r}")
+
+        try:
+            width = int(row["width"])
+            height = int(row["height"])
+        except ValueError:
+            die(f"{file_name} has non-integer dimensions")
+        if width < 1 or height < 1:
+            die(f"{file_name} has invalid dimensions")
+
+        sha = row["sha256"].strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+            die(f"{file_name} has an invalid sha256")
+        if sha in seen_sha:
+            die(f"duplicate sha256 for {file_name}")
+        seen_sha.add(sha)
+
+        video = video_id_from_url(row["source_url"].strip())
+        seconds = timestamp_seconds(row["source_url"].strip())
+        name_match = re.fullmatch(r"ew_(.+)_t(\d+)s\.jpg", file_name)
+        assert name_match is not None
+        if name_match.group(1) != video or int(name_match.group(2)) != seconds:
+            die(f"{file_name} does not match its source URL {row['source_url']}")
+
+        title = short_title(row["source_name"].strip())
+        if not title:
+            die(f"{file_name} has an empty source title")
+        titles_for_video[title].add(video)
+
+        path = images_dir / file_name
+        if not path.is_file():
+            if partial:
+                continue
+            die(f"missing image file: {path}")
+
+        actual_sha = sha256_file(path)
+        if actual_sha != sha:
+            die(f"sha256 mismatch for {file_name}")
+        with Image.open(path) as image:
+            if image.format != "JPEG":
+                die(f"{file_name} is not a JPEG")
+            if image.size != (width, height):
+                die(
+                    f"{file_name} is {image.size[0]}x{image.size[1]}, "
+                    f"manifest says {width}x{height}"
+                )
+
+        prepared.append(
+            {
+                "file": file_name,
+                "w": width,
+                "h": height,
+                "palette": palette,
+                "video": video,
+                "title": title,
+                "source_name": row["source_name"].strip(),
+                "source_url": row["source_url"].strip(),
+                "t": seconds,
+                "sha256": sha,
+                "_path": path,
+            }
+        )
+
+    if not prepared:
+        die("no images available to publish")
+    if not partial and len(prepared) != EXPECTED_COUNT:
+        die(f"expected {EXPECTED_COUNT} image files, verified {len(prepared)}")
+
+    on_disk = {path.name for path in images_dir.glob("*.jpg")}
+    expected_names = {item["file"] for item in prepared}
+    extra_images = sorted(on_disk - expected_names)
+    if extra_images and not partial:
+        die(
+            "images/ has files that are not in the published manifest: "
+            + ", ".join(extra_images[:8])
+        )
+
+    for item in prepared:
+        if len(titles_for_video[item["title"]]) > 1:
+            item["title"] = f"{item['title']} [{item['video']}]"
+    prepared.sort(key=lambda item: (item["title"].casefold(), item["t"], item["file"]))
+
+    dist = ROOT / "dist"
+    if dist.exists():
+        shutil.rmtree(dist)
+    (dist / "images").mkdir(parents=True)
+    (dist / "thumbs").mkdir(parents=True)
+
+    site = ROOT / "site"
+    for name in SITE_FILES:
+        source = site / name
+        if not source.is_file():
+            die(f"missing site file: {source}")
+        shutil.copy2(source, dist / name)
+    (dist / ".nojekyll").write_text("", encoding="utf-8")
+
+    # Ship the manifest the gallery was built from when it is already the
+    # published main set. A partial preview points at a larger working csv,
+    # so write only the rows that were actually verified.
+    if not partial and not rejected:
+        shutil.copy2(manifest_path, dist / "manifest.csv")
+    else:
+        write_manifest(dist / "manifest.csv", prepared)
+
+    print(f"copying {len(prepared)} images")
+    for item in prepared:
+        shutil.copy2(item["_path"], dist / "images" / item["file"])
+
+    jobs = [(item["_path"], dist / "thumbs" / item["file"]) for item in prepared]
+    workers = min(8, os.cpu_count() or 1)
+    print(f"generating {len(jobs)} thumbnails")
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        list(pool.map(make_thumb, jobs))
+
+    catalog = [
+        {key: value for key, value in item.items() if key != "_path"} for item in prepared
+    ]
+    payload = {
+        "count": len(catalog),
+        "license": "CC BY 3.0 (YouTube Creative Commons Attribution; attribution: Earthworks)",
+        "images": catalog,
+    }
+    (dist / "manifest.json").write_text(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+
+    counts = Counter(item["palette"] for item in catalog)
+    videos = len({item["video"] for item in catalog})
+    image_bytes = sum((dist / "images" / item["file"]).stat().st_size for item in catalog)
+    thumb_bytes = sum((dist / "thumbs" / item["file"]).stat().st_size for item in catalog)
+    print(f"images: {len(catalog)}")
+    print(f"videos: {videos}")
+    for palette, count in sorted(counts.items()):
+        print(f"palette {palette}: {count}")
+    print(f"image bytes: {image_bytes}")
+    print(f"thumb bytes: {thumb_bytes}")
+    if partial:
+        print("partial preview only; this build is not the published dataset")
+    else:
+        print(f"wrote {dist}")
+
+
+def write_manifest(path: Path, prepared: list[dict]) -> None:
+    rows = sorted(prepared, key=lambda item: item["file"])
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=REQUIRED_COLUMNS)
+        writer.writeheader()
+        for item in rows:
+            writer.writerow(
+                {
+                    "filename": f"images/{item['file']}",
+                    "source_url": item["source_url"],
+                    "source_name": item["source_name"],
+                    "license": "CC BY 3.0 (YouTube Creative Commons Attribution; attribution: Earthworks)",
+                    "width": item["w"],
+                    "height": item["h"],
+                    "sha256": item["sha256"],
+                    "kind": "video_frame",
+                    "palette": item["palette"],
+                    "flag": "",
+                }
+            )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest", type=Path, default=ROOT / "manifest.csv")
+    parser.add_argument("--images", type=Path, default=ROOT / "images")
+    parser.add_argument(
+        "--partial",
+        action="store_true",
+        help="build whatever main-set files are already on disk (local preview)",
+    )
+    args = parser.parse_args()
+    build(args.manifest, args.images, args.partial)
+
+
+if __name__ == "__main__":
+    main()
