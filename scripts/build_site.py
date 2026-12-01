@@ -27,6 +27,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_COUNT = 168
 EXPECTED_AUGMENTED = 840
+EXPECTED_CANDIDATES = 352
 AUGMENTED_COLUMNS = [
     "filename",
     "source_filename",
@@ -276,6 +277,78 @@ def load_augmented(real_by_file: dict[str, dict], partial: bool) -> list[dict]:
     return prepared
 
 
+def load_candidates(real_names: set[str], partial: bool) -> list[dict]:
+    manifest_path = ROOT / "candidates" / "manifest.csv"
+    images_dir = ROOT / "candidates" / "images"
+    if not manifest_path.is_file() or not images_dir.is_dir():
+        if partial:
+            print("candidates not present; skipping")
+            return []
+        die("candidates/manifest.csv and candidates/images/ are required")
+    rows = load_rows(manifest_path)
+    if not partial and len(rows) != EXPECTED_CANDIDATES:
+        die(f"expected {EXPECTED_CANDIDATES} candidate rows, found {len(rows)}")
+    prepared: list[dict] = []
+    seen: set[str] = set()
+    for row in rows:
+        if not is_main_row(row):
+            die(f"candidate row is not a CC BY video frame: {row.get('filename')}")
+        filename = row["filename"].replace("\\", "/")
+        file_name = Path(filename).name
+        if filename != f"images/{file_name}":
+            die(f"candidate filename must be images/<name>.jpg, got {filename}")
+        if file_name in real_names or file_name in seen:
+            die(f"candidate filename collides with an existing frame: {file_name}")
+        seen.add(file_name)
+        palette = row["palette"].strip()
+        if palette not in PALETTES:
+            die(f"{file_name} has unknown palette {palette!r}")
+        width = int(row["width"])
+        height = int(row["height"])
+        sha = row["sha256"].strip().lower()
+        video = video_id_from_url(row["source_url"].strip())
+        seconds = timestamp_seconds(row["source_url"].strip())
+        name_match = re.fullmatch(r"ew_(.+)_t(\d+)s\.jpg", file_name)
+        if name_match is None or name_match.group(1) != video or int(name_match.group(2)) != seconds:
+            die(f"{file_name} does not match its source URL {row['source_url']}")
+        path = images_dir / file_name
+        if not path.is_file():
+            if partial:
+                continue
+            die(f"missing candidate image: {path}")
+        if sha256_file(path) != sha:
+            die(f"sha256 mismatch for candidate {file_name}")
+        with Image.open(path) as image:
+            if image.format != "JPEG" or image.size != (width, height):
+                die(f"{file_name} does not match its declared JPEG size")
+        prepared.append(
+            {
+                "file": file_name,
+                "subset": "candidate",
+                "origin": file_name,
+                "w": width,
+                "h": height,
+                "palette": display_palette(palette, ""),
+                "video": video,
+                "title": short_title(row["source_name"].strip()),
+                "source_name": row["source_name"].strip(),
+                "source_url": row["source_url"].strip(),
+                "t": seconds,
+                "sha256": sha,
+                "ops": [],
+                "aug": "",
+                "similarity": row.get("similarity", "").strip(),
+                "prob": row.get("classifier_prob", "").strip(),
+                "group": row.get("group", "").strip(),
+                "_path": path,
+                "_raw_palette": palette,
+            }
+        )
+    if not partial and len(prepared) != EXPECTED_CANDIDATES:
+        die(f"expected {EXPECTED_CANDIDATES} candidate files, verified {len(prepared)}")
+    return prepared
+
+
 PALETTE_IDS = ["grayscale", "false-color", "black-hot", "ironbow", "rainbow"]
 OP_IDS = [
     "hflip",
@@ -308,10 +381,11 @@ def pack_catalog(prepared: list[dict]) -> dict:
         for bit, op in enumerate(OP_IDS):
             if op in item["ops"]:
                 mask |= 1 << bit
+        subset_code = {"real": 0, "augmented": 1, "candidate": 2}[item["subset"]]
         rows.append(
             [
                 item["file"],
-                1 if item["subset"] == "augmented" else 0,
+                subset_code,
                 file_index[item["origin"]],
                 item["w"],
                 item["h"],
@@ -320,12 +394,16 @@ def pack_catalog(prepared: list[dict]) -> dict:
                 item["t"],
                 mask,
                 item["sha256"],
+                item.get("similarity", ""),
+                item.get("prob", ""),
+                item.get("group", ""),
             ]
         )
     return {
         "n": len(rows),
         "real": sum(item["subset"] == "real" for item in prepared),
         "aug": sum(item["subset"] == "augmented" for item in prepared),
+        "candidates": sum(item["subset"] == "candidate" for item in prepared),
         "pal": PALETTE_IDS,
         "ops": OP_IDS,
         "sources": sources,
@@ -476,11 +554,13 @@ def build(manifest_path: Path, images_dir: Path, partial: bool) -> None:
             item["title"] = f"{item['title']} [{item['video']}]"
     real_by_file = {item["file"]: item for item in prepared}
     prepared.extend(load_augmented(real_by_file, partial))
+    prepared.extend(load_candidates(set(real_by_file), partial))
+    subset_order = {"real": 0, "augmented": 1, "candidate": 2}
     prepared.sort(
         key=lambda item: (
             item["title"].casefold(),
             item["t"],
-            0 if item["subset"] == "real" else 1,
+            subset_order[item["subset"]],
             item["file"],
         )
     )
@@ -492,6 +572,8 @@ def build(manifest_path: Path, images_dir: Path, partial: bool) -> None:
     (dist / "thumbs").mkdir(parents=True)
     (dist / "augmented" / "images").mkdir(parents=True)
     (dist / "augmented" / "thumbs").mkdir(parents=True)
+    (dist / "candidates" / "images").mkdir(parents=True)
+    (dist / "candidates" / "thumbs").mkdir(parents=True)
 
     site = ROOT / "site"
     for name in SITE_FILES:
@@ -511,12 +593,16 @@ def build(manifest_path: Path, images_dir: Path, partial: bool) -> None:
 
     print(f"copying {len(prepared)} images")
     for item in prepared:
-        folder = "images" if item["subset"] == "real" else "augmented/images"
+        folder = {"real": "images", "augmented": "augmented/images", "candidate": "candidates/images"}[
+            item["subset"]
+        ]
         shutil.copy2(item["_path"], dist / folder / item["file"])
 
     jobs = []
     for item in prepared:
-        thumb_dir = "thumbs" if item["subset"] == "real" else "augmented/thumbs"
+        thumb_dir = {"real": "thumbs", "augmented": "augmented/thumbs", "candidate": "candidates/thumbs"}[
+            item["subset"]
+        ]
         jobs.append((item["_path"], dist / thumb_dir / item["file"]))
     workers = min(8, os.cpu_count() or 1)
     print(f"generating {len(jobs)} thumbnails")
@@ -538,6 +624,7 @@ def build(manifest_path: Path, images_dir: Path, partial: bool) -> None:
     print(f"images: {len(prepared)}")
     print(f"real: {real_count}")
     print(f"augmented: {augmented_count}")
+    print(f"candidates: {sum(item['subset'] == 'candidate' for item in prepared)}")
     print(f"videos: {videos}")
     for palette, count in sorted(counts.items()):
         print(f"palette {palette}: {count}")

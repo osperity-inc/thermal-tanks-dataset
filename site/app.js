@@ -27,6 +27,9 @@ const lbOpsRow = document.getElementById("lb-ops-row");
 const lbOps = document.getElementById("lb-ops");
 const lbSize = document.getElementById("lb-size");
 const lbSha = document.getElementById("lb-sha");
+const lbVideo = document.getElementById("lb-video");
+const lbReview = document.getElementById("lb-review");
+const lbReviewRow = document.getElementById("lb-review-row");
 const lbLicense = document.getElementById("lb-license");
 const prevBtn = document.getElementById("lb-prev");
 const nextBtn = document.getElementById("lb-next");
@@ -76,8 +79,31 @@ function safeYoutube(value) {
 }
 
 function assetUrl(item, kind) {
-  const folder = item.subset === "augmented" ? `augmented/${kind}` : kind;
-  return `${folder}/${encodeURIComponent(item.file)}`;
+  const prefix = { real: "", augmented: "augmented/", candidate: "candidates/" }[item.subset] || "";
+  return `${prefix}${kind}/${encodeURIComponent(item.file)}`;
+}
+
+function passesSubset(item, subset) {
+  if (subset === "all") return item.subset !== "candidate";
+  if (subset === "candidates") return item.subset === "candidate";
+  return item.subset === subset;
+}
+
+const selectedKey = "tt-candidate-hashes";
+const selected = new Set();
+
+function loadSelected() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(selectedKey) || "[]");
+    if (Array.isArray(stored)) stored.forEach((hash) => selected.add(hash));
+  } catch {
+    selected.clear();
+  }
+}
+
+function saveSelected() {
+  localStorage.setItem(selectedKey, JSON.stringify([...selected]));
+  updateSelectionButton();
 }
 
 function hydrate(data) {
@@ -85,7 +111,7 @@ function hydrate(data) {
   state.opNames = data.ops;
   const sources = data.sources.map(([video, title, name, url]) => ({ video, title, name, url }));
   const images = data.items.map((row) => {
-    const [file, augmented, , width, height, paletteIndex, sourceIndex, time, mask, sha] = row;
+    const [file, subsetCode, , width, height, paletteIndex, sourceIndex, time, mask, sha] = row;
     const ops = [];
     for (let bit = 0; bit < state.opNames.length; bit += 1) {
       if (mask & (1 << bit)) ops.push(state.opNames[bit]);
@@ -93,7 +119,10 @@ function hydrate(data) {
     const source = sources[sourceIndex];
     return {
       file,
-      subset: augmented ? "augmented" : "real",
+      subset: ["real", "augmented", "candidate"][subsetCode] || "real",
+      similarity: row[10] || "",
+      prob: row[11] || "",
+      group: row[12] || "",
       w: width,
       h: height,
       palette: state.palettes[paletteIndex],
@@ -114,7 +143,7 @@ function hydrate(data) {
 }
 
 function matchesIgnoring(item, ignore) {
-  if (ignore !== "subset" && state.subset !== "all" && item.subset !== state.subset) return false;
+  if (ignore !== "subset" && !passesSubset(item, state.subset)) return false;
   if (ignore !== "palette" && state.palette && item.palette !== state.palette) return false;
   if (ignore !== "video" && state.video && item.video !== state.video) return false;
   if (ignore !== "ops" && state.ops.size > 0 && !item.ops.some((op) => state.ops.has(op))) return false;
@@ -130,7 +159,7 @@ function readUrl() {
   const params = new URLSearchParams(location.search);
   state.q = (params.get("q") || "").trim().toLowerCase();
   const subset = params.get("subset") || "all";
-  state.subset = subset === "real" || subset === "augmented" ? subset : "all";
+  state.subset = subset === "real" || subset === "augmented" || subset === "candidates" ? subset : "all";
   const palette = params.get("palette") || "";
   state.palette = state.palettes.includes(palette) ? palette : "";
   state.ops = new Set(
@@ -183,7 +212,7 @@ function updateFacetCounts() {
   for (const node of document.querySelectorAll("[data-for='subset']")) {
     const value = node.dataset.value;
     node.textContent = numberFormat.format(
-      countWhere((item) => (value === "all" || item.subset === value) && matchesIgnoring(item, "subset")),
+      countWhere((item) => passesSubset(item, value) && matchesIgnoring(item, "subset")),
     );
   }
   for (const node of document.querySelectorAll("[data-for='palette']")) {
@@ -208,13 +237,31 @@ function updateFacetCounts() {
   for (const option of videoSelect.options) {
     const title = option.dataset.title || "All source videos";
     const count = option.value ? videoCounts.get(option.value) || 0 : videoTotal;
+    option.hidden = Boolean(option.value) && count === 0;
     option.textContent = `${title} (${numberFormat.format(count)})`;
+  }
+  if (state.video && [...videoSelect.options].some((option) => option.value === state.video && option.hidden)) {
+    state.video = "";
+    videoSelect.value = "";
   }
 }
 
 function updateCount() {
-  countEl.textContent = `Showing ${numberFormat.format(state.visible.length)} of ${numberFormat.format(state.images.length)}`;
+  const universe = state.images.filter((item) => passesSubset(item, state.subset)).length;
+  countEl.textContent = `Showing ${numberFormat.format(state.visible.length)} of ${numberFormat.format(universe)}`;
   clearBtn.hidden = !(state.q || state.palette || state.video || state.subset !== "all" || state.ops.size);
+  updateSelectionButton();
+}
+
+function shortHash(value) {
+  return value ? `${value.slice(0, 8)}…` : "";
+}
+
+function updateSelectionButton() {
+  const button = document.getElementById("copy-selected");
+  const count = selected.size;
+  button.hidden = count === 0 && state.subset !== "candidates";
+  button.textContent = count ? `Copy selected hashes (${count})` : "Copy selected hashes";
 }
 
 function renderCard(item, index) {
@@ -222,15 +269,15 @@ function renderCard(item, index) {
   button.type = "button";
   button.className = "card";
   button.dataset.index = String(index);
-  const kind = item.subset === "augmented" ? "Augmented" : "Real";
+  const kind = item.subset === "candidate" ? "Candidate" : item.subset === "augmented" ? "Augmented" : "Real";
   button.setAttribute("aria-label", `${kind} ${item.file}, ${paletteLabel(item.palette)}, ${formatTime(item.t)}`);
 
   const thumb = document.createElement("span");
   thumb.className = "thumb";
   thumb.style.setProperty("--ratio", `${item.w} / ${item.h}`);
   const badge = document.createElement("span");
-  badge.className = item.subset === "augmented" ? "badge is-aug" : "badge";
-  badge.textContent = kind;
+  badge.className = item.subset === "augmented" ? "badge is-aug" : item.subset === "candidate" ? "badge is-cand" : "badge";
+  badge.textContent = item.subset === "candidate" ? "Candidate" : kind;
   const image = document.createElement("img");
   image.alt = "";
   image.src = assetUrl(item, "thumbs");
@@ -260,7 +307,42 @@ function renderCard(item, index) {
   sub.append(swatch, subText);
   body.append(file, sub);
   button.append(thumb, body);
-  return button;
+  const shell = document.createElement("div");
+  shell.className = "card-shell";
+  shell.append(button);
+  if (item.subset === "candidate") {
+    const pick = document.createElement("label");
+    pick.className = "pick";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = selected.has(item.sha);
+    box.setAttribute("aria-label", `Select ${item.file} for review`);
+    box.addEventListener("click", (event) => event.stopPropagation());
+    box.addEventListener("change", () => {
+      if (box.checked) selected.add(item.sha);
+      else selected.delete(item.sha);
+      saveSelected();
+    });
+    const caption = document.createElement("span");
+    caption.textContent = "Select";
+    pick.append(box, caption);
+    shell.append(pick);
+  }
+  const tools = document.createElement("div");
+  tools.className = "card-tools";
+  const shaButton = document.createElement("button");
+  shaButton.type = "button";
+  shaButton.className = "mini-copy";
+  shaButton.dataset.copy = item.sha;
+  shaButton.textContent = `sha ${shortHash(item.sha)}`;
+  const videoButton = document.createElement("button");
+  videoButton.type = "button";
+  videoButton.className = "mini-copy";
+  videoButton.dataset.copy = item.video;
+  videoButton.textContent = `id ${item.video}`;
+  tools.append(shaButton, videoButton);
+  shell.append(tools);
+  return shell;
 }
 
 function resetGrid() {
@@ -347,19 +429,19 @@ function onFilterChange() {
 
 function fillStats() {
   const real = state.images.filter((item) => item.subset === "real").length;
-  const augmented = state.images.length - real;
-  const videos = new Set(state.images.map((item) => item.video)).size;
+  const augmented = state.images.filter((item) => item.subset === "augmented").length;
+  const candidates = state.images.filter((item) => item.subset === "candidate").length;
+  const videos = new Set(state.images.filter((item) => item.subset === "real").map((item) => item.video)).size;
   document.getElementById("stat-real").textContent = numberFormat.format(real);
   document.getElementById("stat-augmented").textContent = numberFormat.format(augmented);
-  document.getElementById("stat-all").textContent = numberFormat.format(state.images.length);
+  document.getElementById("stat-candidates").textContent = numberFormat.format(candidates);
   document.getElementById("stat-videos").textContent = numberFormat.format(videos);
 }
 
 function fillVideos() {
   const groups = new Map();
   for (const item of state.images) {
-    if (item.subset !== "real") continue;
-    if (!groups.has(item.video)) groups.set(item.video, item.title);
+    if (!groups.has(item.video) || item.subset === "real") groups.set(item.video, item.title);
   }
   const entries = [...groups.entries()].sort((a, b) => a[1].localeCompare(b[1], "en", { sensitivity: "base" }));
   videoSelect.options[0].dataset.title = "All source videos";
@@ -408,7 +490,17 @@ function fillLightbox(item) {
   }
   lbPalette.textContent = paletteLabel(item.palette);
   lbSize.textContent = `${item.w} × ${item.h}`;
-  lbSha.textContent = item.sha;
+  lbSha.textContent = shortHash(item.sha);
+  lbSha.dataset.full = item.sha;
+  lbVideo.textContent = item.video;
+  lbVideo.dataset.full = item.video;
+  if (item.subset === "candidate") {
+    lbReviewRow.hidden = false;
+    lbReview.textContent = `${item.group || "candidate"} · similarity ${item.similarity || "—"} · classifier ${item.prob || "—"}`;
+  } else {
+    lbReviewRow.hidden = true;
+    lbReview.textContent = "";
+  }
   lbLicense.textContent = "CC BY 3.0 · attribute Earthworks";
   prevBtn.disabled = state.index <= 0;
   nextBtn.disabled = state.index >= state.visible.length - 1;
@@ -482,6 +574,9 @@ document.getElementById("filters").addEventListener("submit", (event) => {
 for (const button of subsetButtons) {
   button.addEventListener("click", () => {
     state.subset = button.dataset.subset || "all";
+    if (state.video && !state.images.some((item) => item.video === state.video && passesSubset(item, state.subset))) {
+      state.video = "";
+    }
     syncControls();
     applyFilters(true);
     writeUrl();
@@ -521,6 +616,14 @@ clearBtn.addEventListener("click", () => {
   writeUrl();
 });
 grid.addEventListener("click", (event) => {
+  const copy = event.target.closest("[data-copy]");
+  if (copy) {
+    event.preventDefault();
+    event.stopPropagation();
+    copyText(copy.dataset.copy, copy);
+    return;
+  }
+  if (event.target.closest(".pick")) return;
   const button = event.target.closest("button[data-index]");
   if (!button) return;
   openAt(Number(button.dataset.index));
@@ -553,16 +656,26 @@ document.addEventListener("keydown", (event) => {
     step(-1);
   }
 });
-copyBtn.addEventListener("click", async () => {
+async function copyText(text, button) {
+  const label = button.dataset.label || button.textContent;
+  button.dataset.label = label;
   try {
-    await navigator.clipboard.writeText(lbSha.textContent || "");
-    copyBtn.textContent = "Copied";
+    await navigator.clipboard.writeText(text);
+    button.textContent = "Copied";
   } catch {
-    copyBtn.textContent = "Select the hash";
+    button.textContent = "Copy failed";
   }
   window.setTimeout(() => {
-    copyBtn.textContent = "Copy";
-  }, 1400);
+    button.textContent = button.dataset.label;
+  }, 1200);
+}
+
+copyBtn.addEventListener("click", () => copyText(lbSha.dataset.full || "", copyBtn));
+document.getElementById("lb-copy-video").addEventListener("click", () => {
+  copyText(lbVideo.dataset.full || "", document.getElementById("lb-copy-video"));
+});
+document.getElementById("copy-selected").addEventListener("click", () => {
+  copyText([...selected].join("\n"), document.getElementById("copy-selected"));
 });
 filterToggle.addEventListener("click", () => setFiltersOpen(!panel.classList.contains("is-open")));
 filterClose.addEventListener("click", () => setFiltersOpen(false));
@@ -630,6 +743,7 @@ async function main(retry) {
     showCatalogError(new Error(`This page expected a versioned catalog but received ${shape}. Retry to bypass a stale cached file.`));
     return;
   }
+  loadSelected();
   state.images = hydrate(data);
   state.byFile = new Map(state.images.map((item) => [item.file, item]));
   fillStats();

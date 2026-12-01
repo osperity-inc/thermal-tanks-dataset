@@ -292,6 +292,11 @@ button[aria-pressed="true"] .n { color: var(--heat-2); }
   gap: 12px;
 }
 
+.card-shell {
+  position: relative;
+  min-width: 0;
+}
+
 .card {
   display: flex;
   flex-direction: column;
@@ -380,6 +385,40 @@ button[aria-pressed="true"] .n { color: var(--heat-2); }
 }
 
 .badge.is-aug { background: rgb(228 87 46 / 0.92); }
+.badge.is-cand { background: #0f766e; }
+
+.card-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 8px 8px;
+}
+
+.mini-copy,
+.pick {
+  border: 1px solid var(--line);
+  background: var(--bg-sunken);
+  color: var(--muted);
+  border-radius: 999px;
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.pick {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--sans);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
 
 .group {
   grid-column: 1 / -1;

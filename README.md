@@ -17,6 +17,10 @@ This curated set was built on 2026-12-01 from the reviewer-approved reference fr
 
 Do not split train and test across the same source video. Keep every real frame from a video, and all five augmentations of those frames, on the same side of the split.
 
+## Candidates
+
+[`candidates/`](candidates/) holds 352 **unreviewed** frames from 121 Earthworks videos. They are not part of the curated 168. In the gallery they appear only under Subset → Candidates.
+
 ## License and attribution
 
 All frames are stills from videos published by **Earthworks** (https://www.youtube.com/@EarthworksAction) on YouTube under the **Creative Commons Attribution 3.0 (CC BY 3.0)** license (https://creativecommons.org/licenses/by/3.0/). Attribution: "Earthworks, CC BY 3.0". Each image's exact source video and timestamp is in `manifest.csv`. Frames were cropped/re-encoded; no other changes were made. Only CC BY-licensed videos are included.
