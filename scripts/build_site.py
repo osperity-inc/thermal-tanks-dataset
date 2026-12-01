@@ -333,6 +333,20 @@ def pack_catalog(prepared: list[dict]) -> dict:
     }
 
 
+def stamp_asset_version(dist: Path) -> str:
+    """Point HTML at CSS, JS, and the catalog with one shared version query."""
+    digest = hashlib.sha256()
+    for name in ("app.js", "styles.css", "manifest.json"):
+        digest.update((dist / name).read_bytes())
+    token = digest.hexdigest()[:12]
+    html_path = dist / "index.html"
+    html = html_path.read_text(encoding="utf-8")
+    if "__ASSET_VERSION__" not in html:
+        die("index.html is missing the __ASSET_VERSION__ placeholder")
+    html_path.write_text(html.replace("__ASSET_VERSION__", token), encoding="utf-8")
+    return token
+
+
 def build(manifest_path: Path, images_dir: Path, partial: bool) -> None:
     rows = load_rows(manifest_path)
     rejected = [row["filename"] for row in rows if not is_main_row(row)]
@@ -515,6 +529,7 @@ def build(manifest_path: Path, images_dir: Path, partial: bool) -> None:
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     (dist / "manifest.json").write_text(encoded, encoding="utf-8")
     print(f"catalog json bytes: {len(encoded.encode('utf-8'))}")
+    print(f"asset version: {stamp_asset_version(dist)}")
 
     counts = Counter(item["palette"] for item in prepared)
     videos = len({item["video"] for item in prepared})

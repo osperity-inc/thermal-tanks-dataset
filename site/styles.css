@@ -333,6 +333,34 @@ button[aria-pressed="true"] .n { color: var(--heat-2); }
   text-align: center;
 }
 
+.catalog-error {
+  grid-column: 1 / -1;
+  max-width: 62ch;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-raised);
+}
+
+.catalog-error-title {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 16px;
+}
+
+.catalog-error p { margin: 0 0 12px; color: var(--muted); }
+
+.catalog-error button {
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
 @keyframes skeleton {
   from { background-position: 100% 0; }
   to { background-position: -100% 0; }

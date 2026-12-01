@@ -573,18 +573,61 @@ const moreObserver = new IntersectionObserver((entries) => {
 }, { rootMargin: "600px" });
 moreObserver.observe(more);
 
-async function main() {
-  let data;
+function assetVersion() {
+  const script = document.querySelector("script[src*='app.js']");
+  if (!script) return "";
   try {
-    const response = await fetch("manifest.json");
-    if (!response.ok) throw new Error(String(response.status));
-    data = await response.json();
+    return new URL(script.src).searchParams.get("v") || "";
   } catch {
-    countEl.textContent = "The image catalog failed to load.";
+    return "";
+  }
+}
+
+function showCatalogError(error) {
+  grid.replaceChildren();
+  grid.removeAttribute("aria-busy");
+  const box = document.createElement("div");
+  box.className = "catalog-error";
+  const title = document.createElement("p");
+  title.className = "catalog-error-title";
+  title.textContent = "The image catalog failed to load.";
+  const detail = document.createElement("p");
+  detail.textContent = error && error.message ? error.message : String(error);
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.textContent = "Retry";
+  retry.addEventListener("click", () => {
+    box.remove();
+    countEl.textContent = "Loading catalog…";
+    main(true);
+  });
+  box.append(title, detail, retry);
+  grid.append(box);
+  countEl.textContent = "The image catalog failed to load.";
+}
+
+async function main(retry) {
+  let data;
+  const version = assetVersion();
+  const url = `manifest.json?v=${encodeURIComponent(version)}${retry ? `&retry=${Date.now()}` : ""}`;
+  try {
+    const response = await fetch(url, { cache: retry ? "reload" : "default" });
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status} while fetching ${url}`);
+    }
+    const text = await response.text();
+    try {
+      data = JSON.parse(text);
+    } catch (parseError) {
+      throw new Error(`Catalog was not valid JSON (${parseError.message}). The response started with: ${text.slice(0, 80)}`);
+    }
+  } catch (error) {
+    showCatalogError(error);
     return;
   }
   if (!data || !Array.isArray(data.items)) {
-    countEl.textContent = "The image catalog failed to load.";
+    const shape = data && Array.isArray(data.images) ? "an older catalog shape" : "an unexpected shape";
+    showCatalogError(new Error(`This page expected a versioned catalog but received ${shape}. Retry to bypass a stale cached file.`));
     return;
   }
   state.images = hydrate(data);
@@ -598,4 +641,4 @@ async function main() {
   if (state.index < 0) writeUrl();
 }
 
-main();
+main(false);
