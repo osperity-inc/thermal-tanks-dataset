@@ -124,11 +124,19 @@ h1 {
 }
 
 #filters {
-  display: grid;
-  grid-template-columns: minmax(180px, 1fr) auto minmax(240px, 1.3fr);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: end;
 }
+
+.grow { flex: 1 1 240px; }
 
 .field {
   display: flex;
@@ -161,31 +169,40 @@ select {
   letter-spacing: 0;
 }
 
-.palette {
+.seg,
+.chips {
   display: flex;
-  height: 40px;
-  padding: 3px;
-  background: var(--bg-sunken);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-.palette button {
-  border: 0;
-  background: transparent;
+.seg button,
+.chips button {
+  border: 1px solid var(--line);
+  background: var(--bg-sunken);
   color: var(--muted);
-  border-radius: 6px;
-  padding: 0 12px;
+  border-radius: 999px;
+  padding: 6px 10px;
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   letter-spacing: 0;
   cursor: pointer;
 }
 
-.palette button[aria-pressed="true"] {
+.seg button[aria-pressed="true"],
+.chips button[aria-pressed="true"] {
   background: var(--bg-raised);
   color: var(--text);
+  border-color: var(--line-strong);
 }
+
+.n {
+  margin-left: 4px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+button[aria-pressed="true"] .n { color: var(--heat-2); }
 
 .countrow {
   display: flex;
@@ -193,6 +210,22 @@ select {
   justify-content: space-between;
   gap: 12px;
   margin: 14px 0 12px;
+  flex-wrap: wrap;
+}
+
+.count-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 14px;
 }
 
 .countline {
@@ -235,9 +268,37 @@ select {
 .card:hover { border-color: var(--line-strong); }
 
 .thumb {
+  position: relative;
   display: grid;
   aspect-ratio: 16 / 10;
   background: #090909;
+}
+
+.badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.66);
+  color: #f3f0e6;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.badge.is-aug { background: rgb(228 87 46 / 0.92); }
+
+.group {
+  grid-column: 1 / -1;
+  margin: 0 0 22px;
+}
+
+.group-title {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .thumb img {
@@ -275,12 +336,20 @@ select {
   flex: none;
 }
 
-.swatch.is-gray {
+.swatch.is-grayscale,
+.swatch.is-black-hot {
   background: linear-gradient(90deg, #1a1a1a, #d8d8d8 58%, #f7f7f7);
 }
 
-.swatch.is-color {
+.swatch.is-black-hot { transform: scaleX(-1); }
+
+.swatch.is-false-color,
+.swatch.is-ironbow {
   background: linear-gradient(90deg, #14030f, #6e1848 32%, #e23b1e 62%, #f6b42a 82%, #fff1c4);
+}
+
+.swatch.is-rainbow {
+  background: linear-gradient(90deg, #3b0d6e, #1d4ed8, #16a34a, #eab308, #dc2626);
 }
 
 .empty {
@@ -385,11 +454,51 @@ h2 {
   font-size: 14px;
 }
 
-#lb-link {
+#lb-link,
+#lb-original {
   display: inline-flex;
   align-items: center;
-  margin-bottom: 14px;
+  margin: 0 12px 12px 0;
   font-size: 15px;
+}
+
+#lb-original {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--heat-2);
+  cursor: pointer;
+  font: inherit;
+}
+
+.lb-badge {
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  color: var(--heat-2);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.op-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.op-list li {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
 }
 
 .meta { margin: 0; }
@@ -445,7 +554,8 @@ h2 {
 @media (max-width: 860px) {
   .header-grid { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #filters { grid-template-columns: 1fr; }
+  .seg button,
+  .chips button { padding: 6px 8px; }
   .lb { grid-template-columns: 1fr; overflow: auto; }
   .lb-figure img { max-height: 58vh; }
 }
@@ -456,7 +566,7 @@ h2 {
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .file { font-size: 10px; }
   .card-body { padding: 6px 7px 8px; }
-  .palette button { padding: 0 8px; }
+  .countrow { align-items: flex-start; }
 }
 
 @media (prefers-reduced-motion: reduce) {

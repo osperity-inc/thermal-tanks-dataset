@@ -13,7 +13,7 @@ This curated set was built on 2026-12-01 from the reviewer-approved reference fr
 
 ## Augmented set
 
-[`augmented/`](augmented/) has 840 images derived from these 168 real frames, five variants of each frame. They are transformed copies (flip, small rotation, crop, brightness, and similar), not new camera frames. The manifest, method, and contact sheets are in that folder.
+[`augmented/`](augmented/) has 840 images derived from these 168 real frames, five variants of each frame. They are transformed copies (flip, small rotation, crop, brightness, and similar), not new camera frames. The manifest, method, and contact sheets are in that folder. The [gallery](https://osperity-inc.github.io/thermal-tanks-dataset/) browses the real frames and these variants together.
 
 Do not split train and test across the same source video. Keep every real frame from a video, and all five augmentations of those frames, on the same side of the split.
 

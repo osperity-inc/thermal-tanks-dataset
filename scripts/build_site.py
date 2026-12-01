@@ -26,6 +26,28 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_COUNT = 168
+EXPECTED_AUGMENTED = 840
+AUGMENTED_COLUMNS = [
+    "filename",
+    "source_filename",
+    "source_sha256",
+    "source_url",
+    "augmentation",
+    "width",
+    "height",
+    "sha256",
+]
+OP_RULES = (
+    ("hflip", "hflip"),
+    ("rotate", "rotate"),
+    ("crop_zoom", "crop_zoom"),
+    ("scale_translate", "scale_translate"),
+    ("photometric", "photometric"),
+    ("gaussian_blur", "blur"),
+    ("unsharp", "sharpen"),
+    ("sensor_noise", "noise"),
+    ("thermal_invert", "invert"),
+)
 PALETTES = {
     "grayscale OGI",
     "false-color OGI (ironbow/rainbow)",
@@ -108,6 +130,27 @@ def is_main_row(row: dict[str, str]) -> bool:
     )
 
 
+def parse_ops(text: str) -> list[str]:
+    ops = [label for needle, label in OP_RULES if needle in text]
+    if "colormap(ironbow)" in text:
+        ops.append("ironbow")
+    if "colormap(rainbow)" in text:
+        ops.append("rainbow")
+    return ops
+
+
+def display_palette(source_palette: str, augmentation: str) -> str:
+    if "colormap(ironbow)" in augmentation:
+        return "ironbow"
+    if "colormap(rainbow)" in augmentation:
+        return "rainbow"
+    if "thermal_invert" in augmentation:
+        return "black-hot"
+    if source_palette.startswith("false-color"):
+        return "false-color"
+    return "grayscale"
+
+
 def make_thumb(job: tuple[Path, Path]) -> None:
     source, dest = job
     with Image.open(source) as image:
@@ -115,6 +158,119 @@ def make_thumb(job: tuple[Path, Path]) -> None:
         image.thumbnail((THUMB_MAX, THUMB_MAX), Image.Resampling.LANCZOS)
         dest.parent.mkdir(parents=True, exist_ok=True)
         image.save(dest, "JPEG", quality=58, optimize=True, progressive=True)
+
+
+def load_augmented(real_by_file: dict[str, dict], partial: bool) -> list[dict]:
+    manifest_path = ROOT / "augmented" / "manifest.csv"
+    images_dir = ROOT / "augmented" / "images"
+    if not manifest_path.is_file() or not images_dir.is_dir():
+        if partial:
+            print("augmented set not present; skipping")
+            return []
+        die("augmented/manifest.csv and augmented/images/ are required")
+
+    with manifest_path.open(newline="", encoding="utf-8-sig") as handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames is None:
+            die("augmented/manifest.csv has no header")
+        missing = [name for name in AUGMENTED_COLUMNS if name not in reader.fieldnames]
+        if missing:
+            die(f"augmented/manifest.csv is missing columns: {', '.join(missing)}")
+        rows = list(reader)
+    if not partial and len(rows) != EXPECTED_AUGMENTED:
+        die(f"expected {EXPECTED_AUGMENTED} augmented rows, found {len(rows)}")
+
+    prepared: list[dict] = []
+    seen_files: set[str] = set()
+    seen_sha: set[str] = {item["sha256"] for item in real_by_file.values()}
+    per_origin: Counter[str] = Counter()
+
+    for row in rows:
+        filename = row["filename"].replace("\\", "/")
+        file_name = Path(filename).name
+        if filename != f"images/{file_name}":
+            die(f"augmented filename must be images/<name>.jpg, got {filename}")
+        match = re.fullmatch(r"(ew_.+_t\d+s)_aug\d+\.jpg", file_name)
+        if not match:
+            die(f"unexpected augmented name: {file_name}")
+        if file_name in seen_files:
+            die(f"duplicate augmented filename: {file_name}")
+        seen_files.add(file_name)
+        origin = f"{match.group(1)}.jpg"
+        real = real_by_file.get(origin)
+        if real is None:
+            die(f"{file_name} does not match a real frame ({origin})")
+        source_name = row["source_filename"].replace("\\", "/")
+        if source_name != f"images/{origin}":
+            die(f"{file_name} source_filename is {source_name}, expected images/{origin}")
+        if row["source_sha256"].strip().lower() != real["sha256"]:
+            die(f"{file_name} source_sha256 does not match {origin}")
+        if row["source_url"].strip() != real["source_url"]:
+            die(f"{file_name} source_url does not match {origin}")
+
+        try:
+            width = int(row["width"])
+            height = int(row["height"])
+        except ValueError:
+            die(f"{file_name} has non-integer dimensions")
+        sha = row["sha256"].strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+            die(f"{file_name} has an invalid sha256")
+        if sha in seen_sha:
+            die(f"duplicate sha256 for {file_name}")
+        seen_sha.add(sha)
+
+        path = images_dir / file_name
+        if not path.is_file():
+            if partial:
+                continue
+            die(f"missing augmented image: {path}")
+        if sha256_file(path) != sha:
+            die(f"sha256 mismatch for augmented {file_name}")
+        with Image.open(path) as image:
+            if image.format != "JPEG":
+                die(f"{file_name} is not a JPEG")
+            if image.size != (width, height):
+                die(
+                    f"{file_name} is {image.size[0]}x{image.size[1]}, "
+                    f"manifest says {width}x{height}"
+                )
+
+        augmentation = row["augmentation"].strip()
+        per_origin[origin] += 1
+        prepared.append(
+            {
+                "file": file_name,
+                "subset": "augmented",
+                "origin": origin,
+                "w": width,
+                "h": height,
+                "palette": display_palette(real["_raw_palette"], augmentation),
+                "video": real["video"],
+                "title": real["title"],
+                "source_name": real["source_name"],
+                "source_url": real["source_url"],
+                "t": real["t"],
+                "sha256": sha,
+                "ops": parse_ops(augmentation),
+                "aug": augmentation,
+                "_path": path,
+            }
+        )
+
+    if not partial:
+        short = [origin for origin, count in per_origin.items() if count != 5]
+        missing_origins = [name for name in real_by_file if per_origin[name] == 0]
+        if short or missing_origins or len(prepared) != EXPECTED_AUGMENTED:
+            die(
+                "each real frame needs exactly 5 augmentations "
+                f"({len(prepared)} files, {len(missing_origins)} frames with none)"
+            )
+        on_disk = {path.name for path in images_dir.glob("*.jpg")}
+        extra = sorted(on_disk - seen_files)
+        if extra:
+            die("augmented/images has files that are not in the manifest: " + ", ".join(extra[:8]))
+    return prepared
 
 
 def build(manifest_path: Path, images_dir: Path, partial: bool) -> None:
@@ -209,16 +365,21 @@ def build(manifest_path: Path, images_dir: Path, partial: bool) -> None:
         prepared.append(
             {
                 "file": file_name,
+                "subset": "real",
+                "origin": file_name,
                 "w": width,
                 "h": height,
-                "palette": palette,
+                "palette": display_palette(palette, ""),
                 "video": video,
                 "title": title,
                 "source_name": row["source_name"].strip(),
                 "source_url": row["source_url"].strip(),
                 "t": seconds,
                 "sha256": sha,
+                "ops": [],
+                "aug": "",
                 "_path": path,
+                "_raw_palette": palette,
             }
         )
 
@@ -239,13 +400,24 @@ def build(manifest_path: Path, images_dir: Path, partial: bool) -> None:
     for item in prepared:
         if len(titles_for_video[item["title"]]) > 1:
             item["title"] = f"{item['title']} [{item['video']}]"
-    prepared.sort(key=lambda item: (item["title"].casefold(), item["t"], item["file"]))
+    real_by_file = {item["file"]: item for item in prepared}
+    prepared.extend(load_augmented(real_by_file, partial))
+    prepared.sort(
+        key=lambda item: (
+            item["title"].casefold(),
+            item["t"],
+            0 if item["subset"] == "real" else 1,
+            item["file"],
+        )
+    )
 
     dist = ROOT / "dist"
     if dist.exists():
         shutil.rmtree(dist)
     (dist / "images").mkdir(parents=True)
     (dist / "thumbs").mkdir(parents=True)
+    (dist / "augmented" / "images").mkdir(parents=True)
+    (dist / "augmented" / "thumbs").mkdir(parents=True)
 
     site = ROOT / "site"
     for name in SITE_FILES:
@@ -261,23 +433,30 @@ def build(manifest_path: Path, images_dir: Path, partial: bool) -> None:
     if not partial and not rejected:
         shutil.copy2(manifest_path, dist / "manifest.csv")
     else:
-        write_manifest(dist / "manifest.csv", prepared)
+        write_manifest(dist / "manifest.csv", [item for item in prepared if item["subset"] == "real"])
 
     print(f"copying {len(prepared)} images")
     for item in prepared:
-        shutil.copy2(item["_path"], dist / "images" / item["file"])
+        folder = "images" if item["subset"] == "real" else "augmented/images"
+        shutil.copy2(item["_path"], dist / folder / item["file"])
 
-    jobs = [(item["_path"], dist / "thumbs" / item["file"]) for item in prepared]
+    jobs = []
+    for item in prepared:
+        thumb_dir = "thumbs" if item["subset"] == "real" else "augmented/thumbs"
+        jobs.append((item["_path"], dist / thumb_dir / item["file"]))
     workers = min(8, os.cpu_count() or 1)
     print(f"generating {len(jobs)} thumbnails")
     with ThreadPoolExecutor(max_workers=workers) as pool:
         list(pool.map(make_thumb, jobs))
 
-    catalog = [
-        {key: value for key, value in item.items() if key != "_path"} for item in prepared
-    ]
+    hidden = {"_path", "_raw_palette"}
+    catalog = [{key: value for key, value in item.items() if key not in hidden} for item in prepared]
+    real_count = sum(item["subset"] == "real" for item in catalog)
+    augmented_count = sum(item["subset"] == "augmented" for item in catalog)
     payload = {
         "count": len(catalog),
+        "real": real_count,
+        "augmented": augmented_count,
         "license": "CC BY 3.0 (YouTube Creative Commons Attribution; attribution: Earthworks)",
         "images": catalog,
     }
@@ -288,9 +467,11 @@ def build(manifest_path: Path, images_dir: Path, partial: bool) -> None:
 
     counts = Counter(item["palette"] for item in catalog)
     videos = len({item["video"] for item in catalog})
-    image_bytes = sum((dist / "images" / item["file"]).stat().st_size for item in catalog)
-    thumb_bytes = sum((dist / "thumbs" / item["file"]).stat().st_size for item in catalog)
+    image_bytes = sum(item["_path"].stat().st_size for item in prepared)
+    thumb_bytes = sum(job[1].stat().st_size for job in jobs)
     print(f"images: {len(catalog)}")
+    print(f"real: {real_count}")
+    print(f"augmented: {augmented_count}")
     print(f"videos: {videos}")
     for palette, count in sorted(counts.items()):
         print(f"palette {palette}: {count}")

@@ -1,13 +1,23 @@
-const PALETTE_PARAM = {
-  "": "",
-  grayscale: "grayscale OGI",
-  "false-color": "false-color OGI (ironbow/rainbow)",
+const PALETTE_LABELS = {
+  grayscale: "Grayscale",
+  "false-color": "False color",
+  "black-hot": "Black-hot",
+  ironbow: "Ironbow",
+  rainbow: "Rainbow",
 };
 
-const PALETTE_TO_PARAM = {
-  "": "",
-  "grayscale OGI": "grayscale",
-  "false-color OGI (ironbow/rainbow)": "false-color",
+const OP_LABELS = {
+  hflip: "hflip",
+  rotate: "rotate",
+  crop_zoom: "crop_zoom",
+  scale_translate: "scale_translate",
+  photometric: "photometric",
+  blur: "blur",
+  sharpen: "sharpen",
+  noise: "noise",
+  invert: "invert",
+  ironbow: "ironbow",
+  rainbow: "rainbow",
 };
 
 const numberFormat = new Intl.NumberFormat("en-US");
@@ -18,35 +28,44 @@ const countEl = document.getElementById("count");
 const clearBtn = document.getElementById("clear");
 const qInput = document.getElementById("q");
 const videoSelect = document.getElementById("video");
-const paletteButtons = [...document.querySelectorAll(".palette button")];
+const groupInput = document.getElementById("group");
 const toolbar = document.querySelector(".toolbar");
 const dialog = document.getElementById("lightbox");
 const lbImage = document.getElementById("lb-image");
 const lbTitle = document.getElementById("lb-title");
 const lbSource = document.getElementById("lb-source");
 const lbLink = document.getElementById("lb-link");
+const lbOriginal = document.getElementById("lb-original");
+const lbBadge = document.getElementById("lb-badge");
 const lbPosition = document.getElementById("lb-position");
 const lbPalette = document.getElementById("lb-palette");
+const lbOpsRow = document.getElementById("lb-ops-row");
+const lbOps = document.getElementById("lb-ops");
 const lbSize = document.getElementById("lb-size");
 const lbSha = document.getElementById("lb-sha");
 const lbLicense = document.getElementById("lb-license");
 const prevBtn = document.getElementById("lb-prev");
 const nextBtn = document.getElementById("lb-next");
 const copyBtn = document.getElementById("lb-copy");
+const subsetButtons = [...document.querySelectorAll("#subset button")];
+const paletteButtons = [...document.querySelectorAll("#palette button")];
+const opButtons = [...document.querySelectorAll("#ops button")];
 
 const state = {
   images: [],
+  byFile: new Map(),
   visible: [],
   q: "",
+  subset: "all",
   palette: "",
+  ops: new Set(),
   video: "",
+  group: false,
   index: -1,
 };
 
 function paletteLabel(palette) {
-  if (palette.startsWith("grayscale")) return "Grayscale";
-  if (palette.startsWith("false-color")) return "False color";
-  return palette;
+  return PALETTE_LABELS[palette] || palette;
 }
 
 function formatTime(totalSeconds) {
@@ -68,22 +87,52 @@ function safeYoutube(value) {
   return url.href;
 }
 
+function assetUrl(item, kind) {
+  const folder = item.subset === "augmented" ? `augmented/${kind}` : kind;
+  return `${folder}/${encodeURIComponent(item.file)}`;
+}
+
+function matchesIgnoring(item, ignore) {
+  if (ignore !== "subset" && state.subset !== "all" && item.subset !== state.subset) return false;
+  if (ignore !== "palette" && state.palette && item.palette !== state.palette) return false;
+  if (ignore !== "video" && state.video && item.video !== state.video) return false;
+  if (ignore !== "ops" && state.ops.size > 0) {
+    const hasAny = item.ops.some((op) => state.ops.has(op));
+    if (!hasAny) return false;
+  }
+  if (ignore !== "q" && state.q && !item.file.toLowerCase().includes(state.q)) return false;
+  return true;
+}
+
+function matches(item) {
+  return matchesIgnoring(item, "");
+}
+
 function readUrl() {
   const params = new URLSearchParams(location.search);
   state.q = (params.get("q") || "").trim().toLowerCase();
-  const paletteKey = params.get("palette") || "";
-  state.palette = Object.prototype.hasOwnProperty.call(PALETTE_PARAM, paletteKey)
-    ? PALETTE_PARAM[paletteKey]
-    : "";
+  const subset = params.get("subset") || "all";
+  state.subset = subset === "real" || subset === "augmented" ? subset : "all";
+  const palette = params.get("palette") || "";
+  state.palette = Object.prototype.hasOwnProperty.call(PALETTE_LABELS, palette) ? palette : "";
+  state.ops = new Set(
+    (params.get("ops") || "")
+      .split(",")
+      .map((op) => op.trim())
+      .filter((op) => Object.prototype.hasOwnProperty.call(OP_LABELS, op)),
+  );
   state.video = params.get("video") || "";
+  state.group = params.get("group") === "1";
 }
 
 function writeUrl() {
   const params = new URLSearchParams();
+  if (state.subset !== "all") params.set("subset", state.subset);
   if (state.q) params.set("q", state.q);
-  const paletteKey = PALETTE_TO_PARAM[state.palette] || "";
-  if (paletteKey) params.set("palette", paletteKey);
+  if (state.palette) params.set("palette", state.palette);
+  if (state.ops.size) params.set("ops", [...state.ops].sort().join(","));
   if (state.video) params.set("video", state.video);
+  if (state.group) params.set("group", "1");
   if (state.index >= 0 && state.visible[state.index]) {
     params.set("image", state.visible[state.index].file);
   }
@@ -94,27 +143,72 @@ function writeUrl() {
 
 function syncControls() {
   qInput.value = state.q;
+  groupInput.checked = state.group;
   const knownVideo = [...videoSelect.options].some((option) => option.value === state.video);
   videoSelect.value = knownVideo ? state.video : "";
   if (!knownVideo) state.video = "";
+  for (const button of subsetButtons) {
+    button.setAttribute("aria-pressed", String(button.dataset.subset === state.subset));
+  }
   for (const button of paletteButtons) {
-    button.setAttribute("aria-pressed", String(button.dataset.palette === state.palette));
+    button.setAttribute("aria-pressed", String((button.dataset.palette || "") === state.palette));
+  }
+  for (const button of opButtons) {
+    button.setAttribute("aria-pressed", String(state.ops.has(button.dataset.op)));
   }
 }
 
-function matches(item) {
-  if (state.palette && item.palette !== state.palette) return false;
-  if (state.video && item.video !== state.video) return false;
-  if (state.q && !item.file.toLowerCase().includes(state.q)) return false;
-  return true;
+function countWhere(predicate) {
+  let count = 0;
+  for (const item of state.images) {
+    if (predicate(item)) count += 1;
+  }
+  return count;
+}
+
+function updateFacetCounts() {
+  for (const node of document.querySelectorAll("[data-for='subset']")) {
+    const value = node.dataset.value;
+    const count = countWhere(
+      (item) => (value === "all" || item.subset === value) && matchesIgnoring(item, "subset"),
+    );
+    node.textContent = numberFormat.format(count);
+  }
+  for (const node of document.querySelectorAll("[data-for='palette']")) {
+    const value = node.dataset.value;
+    const count = countWhere(
+      (item) => (value === "" || item.palette === value) && matchesIgnoring(item, "palette"),
+    );
+    node.textContent = numberFormat.format(count);
+  }
+  for (const node of document.querySelectorAll("[data-for='op']")) {
+    const value = node.dataset.value;
+    const count = countWhere(
+      (item) => item.ops.includes(value) && matchesIgnoring(item, "ops"),
+    );
+    node.textContent = numberFormat.format(count);
+  }
+  const videoCounts = new Map();
+  let videoTotal = 0;
+  for (const item of state.images) {
+    if (!matchesIgnoring(item, "video")) continue;
+    videoTotal += 1;
+    videoCounts.set(item.video, (videoCounts.get(item.video) || 0) + 1);
+  }
+  for (const option of videoSelect.options) {
+    const title = option.dataset.title || "All source videos";
+    const count = option.value ? videoCounts.get(option.value) || 0 : videoTotal;
+    option.textContent = `${title} (${numberFormat.format(count)})`;
+  }
 }
 
 function updateCount() {
   const total = state.images.length;
   const shown = state.visible.length;
-  let text = `Showing ${numberFormat.format(shown)} of ${numberFormat.format(total)}`;
-  countEl.textContent = text;
-  const filtered = Boolean(state.q || state.palette || state.video);
+  countEl.textContent = `Showing ${numberFormat.format(shown)} of ${numberFormat.format(total)}`;
+  const filtered = Boolean(
+    state.q || state.palette || state.video || state.subset !== "all" || state.ops.size,
+  );
   clearBtn.hidden = !filtered;
 }
 
@@ -123,16 +217,20 @@ function renderCard(item, index) {
   button.type = "button";
   button.className = "card";
   button.dataset.index = String(index);
+  const kind = item.subset === "augmented" ? "Augmented" : "Real";
   button.setAttribute(
     "aria-label",
-    `${item.file}, ${paletteLabel(item.palette)}, ${formatTime(item.t)}`,
+    `${kind} ${item.file}, ${paletteLabel(item.palette)}, ${formatTime(item.t)}`,
   );
 
   const thumb = document.createElement("span");
   thumb.className = "thumb";
+  const badge = document.createElement("span");
+  badge.className = item.subset === "augmented" ? "badge is-aug" : "badge";
+  badge.textContent = kind;
   const image = document.createElement("img");
   image.alt = "";
-  image.src = `thumbs/${encodeURIComponent(item.file)}`;
+  image.src = assetUrl(item, "thumbs");
   image.loading = index < 12 ? "eager" : "lazy";
   image.decoding = "async";
   image.width = item.w;
@@ -140,9 +238,9 @@ function renderCard(item, index) {
   image.addEventListener("error", () => {
     if (image.dataset.fallback) return;
     image.dataset.fallback = "1";
-    image.src = `images/${encodeURIComponent(item.file)}`;
+    image.src = assetUrl(item, "images");
   });
-  thumb.append(image);
+  thumb.append(badge, image);
 
   const body = document.createElement("span");
   body.className = "card-body";
@@ -152,7 +250,7 @@ function renderCard(item, index) {
   const sub = document.createElement("span");
   sub.className = "card-sub";
   const swatch = document.createElement("span");
-  swatch.className = `swatch ${item.palette.startsWith("false-color") ? "is-color" : "is-gray"}`;
+  swatch.className = `swatch is-${item.palette}`;
   swatch.setAttribute("aria-hidden", "true");
   const subText = document.createElement("span");
   subText.textContent = `${paletteLabel(item.palette)} · ${formatTime(item.t)}`;
@@ -170,7 +268,31 @@ function render() {
   }
   empty.hidden = true;
   const fragment = document.createDocumentFragment();
-  state.visible.forEach((item, index) => fragment.append(renderCard(item, index)));
+  if (!state.group) {
+    state.visible.forEach((item, index) => fragment.append(renderCard(item, index)));
+  } else {
+    const groups = new Map();
+    state.visible.forEach((item, index) => {
+      const group = groups.get(item.origin) || [];
+      group.push({ item, index });
+      groups.set(item.origin, group);
+    });
+    for (const item of state.images) {
+      const members = groups.get(item.origin);
+      if (!members || members.rendered) continue;
+      members.rendered = true;
+      const section = document.createElement("section");
+      section.className = "group";
+      const title = document.createElement("h3");
+      title.className = "group-title";
+      title.textContent = `${item.title} · ${formatTime(item.t)} · ${item.origin}`;
+      const row = document.createElement("div");
+      row.className = "grid";
+      for (const member of members) row.append(renderCard(member.item, member.index));
+      section.append(title, row);
+      fragment.append(section);
+    }
+  }
   grid.replaceChildren(fragment);
 }
 
@@ -183,6 +305,7 @@ function applyFilters(scroll) {
     if (nextIndex >= 0) fillLightbox(state.visible[nextIndex]);
     else if (dialog.open) dialog.close();
   }
+  updateFacetCounts();
   render();
   updateCount();
   if (scroll) {
@@ -203,19 +326,20 @@ function onFilterChange() {
 }
 
 function fillStats() {
-  const images = state.images;
-  const videos = new Set(images.map((item) => item.video)).size;
-  const gray = images.filter((item) => item.palette.startsWith("grayscale")).length;
-  const color = images.filter((item) => item.palette.startsWith("false-color")).length;
-  document.getElementById("stat-images").textContent = numberFormat.format(images.length);
+  const real = state.images.filter((item) => item.subset === "real").length;
+  const augmented = state.images.filter((item) => item.subset === "augmented").length;
+  const videos = new Set(state.images.map((item) => item.video)).size;
+  document.getElementById("stat-real").textContent = numberFormat.format(real);
+  document.getElementById("stat-augmented").textContent = numberFormat.format(augmented);
+  document.getElementById("stat-all").textContent = numberFormat.format(state.images.length);
   document.getElementById("stat-videos").textContent = numberFormat.format(videos);
-  document.getElementById("stat-gray").textContent = numberFormat.format(gray);
-  document.getElementById("stat-color").textContent = numberFormat.format(color);
+  document.title = `Thermal tanks — ${numberFormat.format(real)} real frames and ${numberFormat.format(augmented)} augmentations`;
 }
 
 function fillVideos() {
   const groups = new Map();
   for (const item of state.images) {
+    if (item.subset !== "real") continue;
     const group = groups.get(item.video) || { title: item.title, count: 0 };
     group.count += 1;
     groups.set(item.video, group);
@@ -223,18 +347,22 @@ function fillVideos() {
   const entries = [...groups.entries()].sort((a, b) =>
     a[1].title.localeCompare(b[1].title, "en", { sensitivity: "base" }),
   );
+  videoSelect.options[0].dataset.title = "All source videos";
   for (const [id, info] of entries) {
     const option = document.createElement("option");
     option.value = id;
-    option.textContent = `${info.title} (${info.count})`;
+    option.dataset.title = info.title;
+    option.textContent = info.title;
     videoSelect.append(option);
   }
 }
 
 function fillLightbox(item) {
+  const kind = item.subset === "augmented" ? "Augmented" : "Real";
   lbTitle.textContent = item.file;
-  lbImage.alt = `${item.title}, ${paletteLabel(item.palette)} optical gas imaging frame`;
-  lbImage.src = `images/${encodeURIComponent(item.file)}`;
+  lbBadge.textContent = kind;
+  lbImage.alt = `${kind} ${item.title}, ${paletteLabel(item.palette)} frame`;
+  lbImage.src = assetUrl(item, "images");
   lbPosition.textContent = `${numberFormat.format(state.index + 1)} of ${numberFormat.format(state.visible.length)}`;
   lbSource.textContent = item.source_name;
   const url = safeYoutube(item.source_url);
@@ -246,7 +374,27 @@ function fillLightbox(item) {
     lbLink.hidden = true;
     lbLink.removeAttribute("href");
   }
-  lbPalette.textContent = item.palette;
+  if (item.subset === "augmented") {
+    lbOriginal.hidden = false;
+    lbOriginal.dataset.file = item.origin;
+    lbOpsRow.hidden = false;
+    lbOps.replaceChildren();
+    const list = document.createElement("ul");
+    list.className = "op-list";
+    for (const op of item.ops) {
+      const entry = document.createElement("li");
+      entry.textContent = OP_LABELS[op] || op;
+      list.append(entry);
+    }
+    if (item.aug) list.title = item.aug;
+    lbOps.append(list);
+  } else {
+    lbOriginal.hidden = true;
+    lbOriginal.removeAttribute("data-file");
+    lbOpsRow.hidden = true;
+    lbOps.replaceChildren();
+  }
+  lbPalette.textContent = paletteLabel(item.palette);
   lbSize.textContent = `${item.w} × ${item.h}`;
   lbSha.textContent = item.sha256;
   lbLicense.textContent = "CC BY 3.0 · attribute Earthworks";
@@ -262,6 +410,23 @@ function openAt(index) {
   prefetchNeighbors();
 }
 
+function openFile(file) {
+  const visibleIndex = state.visible.findIndex((item) => item.file === file);
+  if (visibleIndex >= 0) {
+    openAt(visibleIndex);
+    return;
+  }
+  if (!state.byFile.has(file)) return;
+  state.subset = "all";
+  state.palette = "";
+  state.ops.clear();
+  state.q = "";
+  syncControls();
+  applyFilters(false);
+  const index = state.visible.findIndex((item) => item.file === file);
+  if (index >= 0) openAt(index);
+}
+
 function step(delta) {
   const next = state.index + delta;
   if (next < 0 || next >= state.visible.length) return;
@@ -273,7 +438,7 @@ function prefetchNeighbors() {
     const item = state.visible[state.index + delta];
     if (!item) continue;
     const image = new Image();
-    image.src = `images/${encodeURIComponent(item.file)}`;
+    image.src = assetUrl(item, "images");
   }
 }
 
@@ -281,10 +446,12 @@ function openFromUrl() {
   const file = new URLSearchParams(location.search).get("image");
   if (!file) return;
   let index = state.visible.findIndex((item) => item.file === file);
-  if (index < 0 && state.images.some((item) => item.file === file)) {
+  if (index < 0 && state.byFile.has(file)) {
     state.q = "";
     state.palette = "";
+    state.ops.clear();
     state.video = "";
+    state.subset = "all";
     syncControls();
     applyFilters(false);
     index = state.visible.findIndex((item) => item.file === file);
@@ -299,20 +466,46 @@ document.getElementById("filters").addEventListener("submit", (event) => {
   onFilterChange();
 });
 
-for (const button of paletteButtons) {
+for (const button of subsetButtons) {
   button.addEventListener("click", () => {
-    state.palette = button.dataset.palette || "";
-    for (const other of paletteButtons) {
-      other.setAttribute("aria-pressed", String(other === button));
-    }
+    state.subset = button.dataset.subset || "all";
+    syncControls();
     applyFilters(true);
     writeUrl();
   });
 }
 
+for (const button of paletteButtons) {
+  button.addEventListener("click", () => {
+    state.palette = button.dataset.palette || "";
+    syncControls();
+    applyFilters(true);
+    writeUrl();
+  });
+}
+
+for (const button of opButtons) {
+  button.addEventListener("click", () => {
+    const op = button.dataset.op;
+    if (state.ops.has(op)) state.ops.delete(op);
+    else state.ops.add(op);
+    syncControls();
+    applyFilters(true);
+    writeUrl();
+  });
+}
+
+groupInput.addEventListener("change", () => {
+  state.group = groupInput.checked;
+  render();
+  writeUrl();
+});
+
 clearBtn.addEventListener("click", () => {
   state.q = "";
+  state.subset = "all";
   state.palette = "";
+  state.ops.clear();
   state.video = "";
   syncControls();
   applyFilters(true);
@@ -323,6 +516,11 @@ grid.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-index]");
   if (!button) return;
   openAt(Number(button.dataset.index));
+});
+
+lbOriginal.addEventListener("click", () => {
+  const file = lbOriginal.dataset.file;
+  if (file) openFile(file);
 });
 
 prevBtn.addEventListener("click", () => step(-1));
@@ -377,7 +575,8 @@ async function main() {
     countEl.textContent = "The image catalog failed to load.";
     return;
   }
-  state.images = data.images;
+  state.images = data.images.map((item) => ({ ...item, ops: item.ops || [] }));
+  state.byFile = new Map(state.images.map((item) => [item.file, item]));
   fillStats();
   fillVideos();
   readUrl();
