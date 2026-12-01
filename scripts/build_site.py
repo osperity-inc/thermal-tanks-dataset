@@ -3,7 +3,7 @@
 
 Reads manifest.csv and images/, checks every published frame, writes a
 gallery catalog, and generates small JPEG thumbnails. The default mode
-refuses to build unless all 2,002 main-set images are present and match
+refuses to build unless all 168 curated images are present and match
 the manifest. --partial is only for a local preview before every file
 has arrived.
 """
@@ -25,7 +25,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_COUNT = 2002
+EXPECTED_COUNT = 168
 PALETTES = {
     "grayscale OGI",
     "false-color OGI (ironbow/rainbow)",

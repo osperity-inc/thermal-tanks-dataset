@@ -1,90 +1,58 @@
-# Thermal tanks dataset
+# Thermal storage-tank images (curated: tank batteries / multi-tank views)
 
-2,002 thermal images of oil and gas storage tanks, filmed with a FLIR GF320 optical gas imaging (OGI) camera. The frames come from Earthworks videos released under Creative Commons Attribution 3.0.
+168 optical gas imaging (OGI) frames of oilfield storage tanks — mostly wide side views of rows of vertical tanks at tank batteries, terminals and production facilities — taken from 18 Earthworks infrared videos (FLIR GF320, mid-wave IR).
 
-**Browse the gallery:** https://osperity-inc.github.io/thermal-tanks-dataset/
+This curated set was built on 2026-12-01 from the reviewer-approved reference frames: the source videos of 18 approved example frames were kept, all other frames of the earlier 2,002-image collection were removed. Frames were visually checked on contact sheets; none were clearly off-topic.
+
+## Contents
+
+- `images/` — 168 JPEG frames (cropped to the camera image, FLIR on-screen overlay retained)
+  - 168 from the 18 approved source videos
+  - palettes: grayscale OGI: 165, false-color OGI (ironbow/rainbow): 3
+- `manifest.csv` — one row per image: filename, source_url (YouTube link with timestamp), source_name, license, width, height, sha256, kind, palette, flag
 
 ## License and attribution
 
-[Creative Commons Attribution 3.0 Unported (CC BY 3.0)](https://creativecommons.org/licenses/by/3.0/). Copyright [Earthworks](https://earthworks.org/).
+All frames are stills from videos published by **Earthworks** (https://www.youtube.com/@EarthworksAction) on YouTube under the **Creative Commons Attribution 3.0 (CC BY 3.0)** license (https://creativecommons.org/licenses/by/3.0/). Attribution: "Earthworks, CC BY 3.0". Each image's exact source video and timestamp is in `manifest.csv`. Frames were cropped/re-encoded; no other changes were made. Only CC BY-licensed videos are included.
 
-You may share and adapt the images, including commercially, if you give appropriate credit and do not imply that Earthworks endorses you or your use.
+## Approved source videos (18)
 
-Recommended attribution for one image:
+- [Apache Weissmies/Alta Central Tank Battery, Reeves County, TX (September 2018) [uploaded 20181005]](https://www.youtube.com/watch?v=-OMyaG1MwgQ) — 2 frames
+- [BHP Billiton Zaiontz-A Well Site, Karnes County, TX (July 2018) [uploaded 20190305]](https://www.youtube.com/watch?v=3PVABgKJ8V8) — 15 frames
+- [Bridgemark Corporation Well Pad, Orange County, CA [uploaded 20160916]](https://www.youtube.com/watch?v=1DW2wJsd2yg) — 9 frames
+- [Caza Operating Alisa Ogden 15 Well Site, Eddy County, NM (March 2020) [uploaded 20200313]](https://www.youtube.com/watch?v=NJEPk_K9KtY) — 6 frames
+- [Cooper & Brain Inc. Bank of America Lease Tank Farm, LA County, CA (September 2019) [uploaded 20191017]](https://www.youtube.com/watch?v=lBxhvCUyH74) — 9 frames
+- [EagleRidge Barnett Shale Paddock Unit FLIR Video April 9, 2014 in Denton, TX [uploaded 20140701]](https://www.youtube.com/watch?v=b4rpTjJcVCI) — 11 frames
+- [EnerVest Operating Cole Well Site, Denton County, TX (May 2016) [uploaded 20170815]](https://www.youtube.com/watch?v=9K7u7zig2DE) — 8 frames
+- [Grose Unit, Karnes County, TX [uploaded 20160805]](https://www.youtube.com/watch?v=4RNomQ8x7W8) — 5 frames
+- [Matador Production Company Jimmy Kone Well Site, Eddy County, NM (June 2018) [uploaded 20180614]](https://www.youtube.com/watch?v=8RYzN8JDF9o) — 7 frames
+- [MDC Texas Operator Pick Pocket 21 Well Site, Reeves County, TX (January 2020) [uploaded 20200124]](https://www.youtube.com/watch?v=OEmxQTnq4FI) — 9 frames
+- [MDC Texas Operator, American Pharoah 2H Well Site,  Reeves County, TX (September 2020) [uploaded 20200929]](https://www.youtube.com/watch?v=Rb4llVKESpo) — 15 frames
+- [Mewbourne Oil Co Foreigner 33 4 W2JO Fee Com #001H Well Site, Eddy County, NM (March 2019) [uploaded 20190404]](https://www.youtube.com/watch?v=IZJslLykphM) — 14 frames
+- [PDC Energy ALM 33v 314 Well Site, Weld County, CO (June 2018) [uploaded 20180709]](https://www.youtube.com/watch?v=kTOLJFc4MFc) — 6 frames
+- [SandRidge Energy Dusenbury Well Site, Harper County, KS [uploaded 20170410]](https://www.youtube.com/watch?v=Iu7b37uLBh0) — 14 frames
+- [Sun Mountain Jewett 1 23 Lease Compilation: July 2018 - January 2020 [uploaded 20200515]](https://www.youtube.com/watch?v=j8B6mvTeU-A) — 4 frames
+- [Surge Operating Wolfe-Mcann Well Site, Howard County, TX (Nov 2017) [uploaded 20171209]](https://www.youtube.com/watch?v=-dgqbh0p7qk) — 14 frames
+- [Wrigley 187 Well Pad, Reeves County, TX [uploaded 20161019]](https://www.youtube.com/watch?v=b8WHO23dWPM) — 8 frames
+- [XTO Nobles Well Pad, Midland County, TX (June 2018) [uploaded 20180710]](https://www.youtube.com/watch?v=uidxkGaGA5o) — 12 frames
 
-> Thermal image by Earthworks, from “&lt;source_name&gt;” (&lt;source_url&gt;), licensed under CC BY 3.0.
+## All source videos
 
-`manifest.csv` has the video title (`source_name`) and the timestamped YouTube link (`source_url`) for every file. See [LICENSE](LICENSE).
-
-## Counts
-
-| | |
-|---|---|
-| Images | 2,002 JPEG frames in `images/` |
-| Grayscale | 1,830 white-hot mid-wave OGI frames |
-| False color | 172 ironbow / rainbow OGI frames |
-| Source videos | 367 Earthworks YouTube videos |
-| Camera | FLIR GF320 (mid-wave infrared optical gas imaging) |
-| Size | 70.6 MB across `images/` (about 470–850 px wide and 200–480 px tall) |
-| Upload years | 2011–2021 |
-| License | CC BY 3.0, attribution Earthworks, on every image |
-
-There are no bounding boxes or other detection labels. `manifest.csv` is provenance: where the frame came from, its license, its pixel size, and a SHA-256.
-
-## What the frames show
-
-Vertical steel tanks, tank batteries, terminals, and well-site tank batteries, day and night. Many frames include a gas plume, because the videos were shot to document emissions. The FLIR on-screen overlay (spot temperature, date, GPS, crosshair) is part of the image, and a thin Earthworks mark is often on the right edge.
-
-Grayscale frames are white-hot. The false-color frames are the same kind of OGI footage with the camera’s ironbow or rainbow palette turned on.
-
-## How the images were collected
-
-The frames were sampled from Earthworks optical gas imaging videos that YouTube lists under the Creative Commons Attribution license. Each video contributed at most 15 frames. Near-duplicates were removed with perceptual hashing (pHash distance at least 12 within a video and at least 8 across the set). Title cards, ordinary visible-light shots, and high-sensitivity differenced frames were left out. False-color thermal frames that an early color filter had dropped were reviewed again and kept when they were still OGI, not daylight photography.
-
-Every image in this repository was checked by eye. Only frames with a verified CC BY 3.0 license are included. Frames whose YouTube license was not Creative Commons, and still images whose license could not be verified, were not published.
-
-## manifest.csv
-
-One row per image.
-
-| Column | Meaning |
-|---|---|
-| `filename` | Path under this repository, `images/<name>.jpg` |
-| `source_url` | Earthworks YouTube video, opened at the frame’s timestamp |
-| `source_name` | Video title used for attribution |
-| `license` | `CC BY 3.0 (YouTube Creative Commons Attribution; attribution: Earthworks)` |
-| `width`, `height` | Pixel size |
-| `sha256` | SHA-256 of the JPEG bytes |
-| `kind` | `video_frame` |
-| `palette` | `grayscale OGI` or `false-color OGI (ironbow/rainbow)` |
-| `flag` | Empty for every published image |
-
-Filenames look like `ew_<youtube id>_t<seconds>s.jpg`.
-
-## Gallery
-
-The site is static. GitHub Actions builds it and deploys it to GitHub Pages (`.github/workflows/pages.yml`). The build checks the manifest against the files, writes `manifest.json`, and makes 400 px thumbnails so the grid can lazy-load.
-
-To preview locally:
-
-```bash
-python3 -m venv .venv
-.venv/bin/pip install pillow
-.venv/bin/python scripts/build_site.py
-python3 -m http.server -d dist 8000
-```
-
-Then open http://127.0.0.1:8000/ . The page can filter by palette and source video, search by filename, and open a frame with its metadata and the timestamped source video.
-
-## Layout
-
-```
-images/          2,002 JPEG frames
-manifest.csv     one row per frame
-LICENSE          CC BY 3.0 attribution terms
-site/            gallery source (HTML, CSS, JS)
-scripts/build_site.py
-.github/workflows/pages.yml
-```
-
-Thumbnails are produced in CI and are not part of the dataset.
+- `-OMyaG1MwgQ` [Apache Weissmies/Alta Central Tank Battery, Reeves County, TX (September 2018) [uploaded 20181005]](https://www.youtube.com/watch?v=-OMyaG1MwgQ) — 2
+- `-dgqbh0p7qk` [Surge Operating Wolfe-Mcann Well Site, Howard County, TX (Nov 2017) [uploaded 20171209]](https://www.youtube.com/watch?v=-dgqbh0p7qk) — 14
+- `1DW2wJsd2yg` [Bridgemark Corporation Well Pad, Orange County, CA [uploaded 20160916]](https://www.youtube.com/watch?v=1DW2wJsd2yg) — 9
+- `3PVABgKJ8V8` [BHP Billiton Zaiontz-A Well Site, Karnes County, TX (July 2018) [uploaded 20190305]](https://www.youtube.com/watch?v=3PVABgKJ8V8) — 15
+- `4RNomQ8x7W8` [Grose Unit, Karnes County, TX [uploaded 20160805]](https://www.youtube.com/watch?v=4RNomQ8x7W8) — 5
+- `8RYzN8JDF9o` [Matador Production Company Jimmy Kone Well Site, Eddy County, NM (June 2018) [uploaded 20180614]](https://www.youtube.com/watch?v=8RYzN8JDF9o) — 7
+- `9K7u7zig2DE` [EnerVest Operating Cole Well Site, Denton County, TX (May 2016) [uploaded 20170815]](https://www.youtube.com/watch?v=9K7u7zig2DE) — 8
+- `IZJslLykphM` [Mewbourne Oil Co Foreigner 33 4 W2JO Fee Com #001H Well Site, Eddy County, NM (March 2019) [uploaded 20190404]](https://www.youtube.com/watch?v=IZJslLykphM) — 14
+- `Iu7b37uLBh0` [SandRidge Energy Dusenbury Well Site, Harper County, KS [uploaded 20170410]](https://www.youtube.com/watch?v=Iu7b37uLBh0) — 14
+- `NJEPk_K9KtY` [Caza Operating Alisa Ogden 15 Well Site, Eddy County, NM (March 2020) [uploaded 20200313]](https://www.youtube.com/watch?v=NJEPk_K9KtY) — 6
+- `OEmxQTnq4FI` [MDC Texas Operator Pick Pocket 21 Well Site, Reeves County, TX (January 2020) [uploaded 20200124]](https://www.youtube.com/watch?v=OEmxQTnq4FI) — 9
+- `Rb4llVKESpo` [MDC Texas Operator, American Pharoah 2H Well Site,  Reeves County, TX (September 2020) [uploaded 20200929]](https://www.youtube.com/watch?v=Rb4llVKESpo) — 15
+- `b4rpTjJcVCI` [EagleRidge Barnett Shale Paddock Unit FLIR Video April 9, 2014 in Denton, TX [uploaded 20140701]](https://www.youtube.com/watch?v=b4rpTjJcVCI) — 11
+- `b8WHO23dWPM` [Wrigley 187 Well Pad, Reeves County, TX [uploaded 20161019]](https://www.youtube.com/watch?v=b8WHO23dWPM) — 8
+- `j8B6mvTeU-A` [Sun Mountain Jewett 1 23 Lease Compilation: July 2018 - January 2020 [uploaded 20200515]](https://www.youtube.com/watch?v=j8B6mvTeU-A) — 4
+- `kTOLJFc4MFc` [PDC Energy ALM 33v 314 Well Site, Weld County, CO (June 2018) [uploaded 20180709]](https://www.youtube.com/watch?v=kTOLJFc4MFc) — 6
+- `lBxhvCUyH74` [Cooper & Brain Inc. Bank of America Lease Tank Farm, LA County, CA (September 2019) [uploaded 20191017]](https://www.youtube.com/watch?v=lBxhvCUyH74) — 9
+- `uidxkGaGA5o` [XTO Nobles Well Pad, Midland County, TX (June 2018) [uploaded 20180710]](https://www.youtube.com/watch?v=uidxkGaGA5o) — 12
