@@ -386,6 +386,7 @@ button[aria-pressed="true"] .n { color: var(--heat-2); }
 
 .badge.is-aug { background: rgb(228 87 46 / 0.92); }
 .badge.is-cand { background: #0f766e; }
+.badge.is-approved { background: #3f6212; }
 
 .card-tools {
   display: flex;

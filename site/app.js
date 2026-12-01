@@ -123,6 +123,7 @@ function hydrate(data) {
       similarity: row[10] || "",
       prob: row[11] || "",
       group: row[12] || "",
+      promoted: row[13] === 1,
       w: width,
       h: height,
       palette: state.palettes[paletteIndex],
@@ -269,15 +270,16 @@ function renderCard(item, index) {
   button.type = "button";
   button.className = "card";
   button.dataset.index = String(index);
-  const kind = item.subset === "candidate" ? "Candidate" : item.subset === "augmented" ? "Augmented" : "Real";
+  const kind = item.subset === "candidate" && item.promoted ? "Approved" : item.subset === "candidate" ? "Candidate" : item.subset === "augmented" ? "Augmented" : "Real";
   button.setAttribute("aria-label", `${kind} ${item.file}, ${paletteLabel(item.palette)}, ${formatTime(item.t)}`);
 
   const thumb = document.createElement("span");
   thumb.className = "thumb";
   thumb.style.setProperty("--ratio", `${item.w} / ${item.h}`);
   const badge = document.createElement("span");
-  badge.className = item.subset === "augmented" ? "badge is-aug" : item.subset === "candidate" ? "badge is-cand" : "badge";
-  badge.textContent = item.subset === "candidate" ? "Candidate" : kind;
+  const approved = item.subset === "candidate" && item.promoted;
+  badge.className = approved ? "badge is-approved" : item.subset === "augmented" ? "badge is-aug" : item.subset === "candidate" ? "badge is-cand" : "badge";
+  badge.textContent = approved ? "Approved" : item.subset === "candidate" ? "Candidate" : kind;
   const image = document.createElement("img");
   image.alt = "";
   image.src = assetUrl(item, "thumbs");
@@ -455,7 +457,7 @@ function fillVideos() {
 }
 
 function fillLightbox(item) {
-  const kind = item.subset === "augmented" ? "Augmented" : "Real";
+  const kind = item.subset === "candidate" && item.promoted ? "Approved" : item.subset === "candidate" ? "Candidate" : item.subset === "augmented" ? "Augmented" : "Real";
   lbTitle.textContent = item.file;
   lbBadge.textContent = kind;
   lbImage.alt = `${kind} ${item.title}, ${paletteLabel(item.palette)} frame`;

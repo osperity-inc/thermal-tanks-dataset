@@ -25,8 +25,8 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_COUNT = 168
-EXPECTED_AUGMENTED = 840
+EXPECTED_COUNT = 235
+EXPECTED_AUGMENTED = 1175
 EXPECTED_CANDIDATES = 352
 AUGMENTED_COLUMNS = [
     "filename",
@@ -297,8 +297,8 @@ def load_candidates(real_names: set[str], partial: bool) -> list[dict]:
         file_name = Path(filename).name
         if filename != f"images/{file_name}":
             die(f"candidate filename must be images/<name>.jpg, got {filename}")
-        if file_name in real_names or file_name in seen:
-            die(f"candidate filename collides with an existing frame: {file_name}")
+        if file_name in seen:
+            die(f"duplicate candidate filename: {file_name}")
         seen.add(file_name)
         palette = row["palette"].strip()
         if palette not in PALETTES:
@@ -374,7 +374,7 @@ def pack_catalog(prepared: list[dict]) -> dict:
         if video not in source_index:
             source_index[video] = len(sources)
             sources.append([video, item["title"], item["source_name"], item["source_url"]])
-    file_index = {item["file"]: index for index, item in enumerate(prepared)}
+    file_index = {(item["subset"], item["file"]): index for index, item in enumerate(prepared)}
     rows = []
     for item in prepared:
         mask = 0
@@ -386,7 +386,7 @@ def pack_catalog(prepared: list[dict]) -> dict:
             [
                 item["file"],
                 subset_code,
-                file_index[item["origin"]],
+                file_index[("real" if item["subset"] == "augmented" else item["subset"], item["origin"])],
                 item["w"],
                 item["h"],
                 PALETTE_IDS.index(item["palette"]),
@@ -397,6 +397,7 @@ def pack_catalog(prepared: list[dict]) -> dict:
                 item.get("similarity", ""),
                 item.get("prob", ""),
                 item.get("group", ""),
+                1 if item.get("promoted") else 0,
             ]
         )
     return {
@@ -555,6 +556,9 @@ def build(manifest_path: Path, images_dir: Path, partial: bool) -> None:
     real_by_file = {item["file"]: item for item in prepared}
     prepared.extend(load_augmented(real_by_file, partial))
     prepared.extend(load_candidates(set(real_by_file), partial))
+    real_files = set(real_by_file)
+    for item in prepared:
+        item["promoted"] = item["subset"] == "candidate" and item["file"] in real_files
     subset_order = {"real": 0, "augmented": 1, "candidate": 2}
     prepared.sort(
         key=lambda item: (
