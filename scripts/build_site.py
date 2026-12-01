@@ -65,7 +65,7 @@ REQUIRED_COLUMNS = [
     "flag",
 ]
 TITLE_PREFIX = "Earthworks YouTube OGI video (FLIR GF320, MWIR): "
-THUMB_MAX = 400
+THUMB_WIDTH = 240
 SITE_FILES = ("index.html", "styles.css", "app.js", "favicon.svg")
 
 
@@ -155,9 +155,12 @@ def make_thumb(job: tuple[Path, Path]) -> None:
     source, dest = job
     with Image.open(source) as image:
         image = image.convert("RGB")
-        image.thumbnail((THUMB_MAX, THUMB_MAX), Image.Resampling.LANCZOS)
+        width, height = image.size
+        if width > THUMB_WIDTH:
+            scaled_height = max(1, round(height * THUMB_WIDTH / width))
+            image = image.resize((THUMB_WIDTH, scaled_height), Image.Resampling.LANCZOS)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        image.save(dest, "JPEG", quality=58, optimize=True, progressive=True)
+        image.save(dest, "JPEG", quality=70, optimize=True, progressive=True)
 
 
 def load_augmented(real_by_file: dict[str, dict], partial: bool) -> list[dict]:
@@ -271,6 +274,63 @@ def load_augmented(real_by_file: dict[str, dict], partial: bool) -> list[dict]:
         if extra:
             die("augmented/images has files that are not in the manifest: " + ", ".join(extra[:8]))
     return prepared
+
+
+PALETTE_IDS = ["grayscale", "false-color", "black-hot", "ironbow", "rainbow"]
+OP_IDS = [
+    "hflip",
+    "rotate",
+    "crop_zoom",
+    "scale_translate",
+    "photometric",
+    "blur",
+    "sharpen",
+    "noise",
+    "invert",
+    "ironbow",
+    "rainbow",
+]
+
+
+def pack_catalog(prepared: list[dict]) -> dict:
+    """Compact catalog: source strings live once, each image is a short row."""
+    sources: list[list] = []
+    source_index: dict[str, int] = {}
+    for item in prepared:
+        video = item["video"]
+        if video not in source_index:
+            source_index[video] = len(sources)
+            sources.append([video, item["title"], item["source_name"], item["source_url"]])
+    file_index = {item["file"]: index for index, item in enumerate(prepared)}
+    rows = []
+    for item in prepared:
+        mask = 0
+        for bit, op in enumerate(OP_IDS):
+            if op in item["ops"]:
+                mask |= 1 << bit
+        rows.append(
+            [
+                item["file"],
+                1 if item["subset"] == "augmented" else 0,
+                file_index[item["origin"]],
+                item["w"],
+                item["h"],
+                PALETTE_IDS.index(item["palette"]),
+                source_index[item["video"]],
+                item["t"],
+                mask,
+                item["sha256"],
+            ]
+        )
+    return {
+        "n": len(rows),
+        "real": sum(item["subset"] == "real" for item in prepared),
+        "aug": sum(item["subset"] == "augmented" for item in prepared),
+        "pal": PALETTE_IDS,
+        "ops": OP_IDS,
+        "sources": sources,
+        "items": rows,
+    }
 
 
 def build(manifest_path: Path, images_dir: Path, partial: bool) -> None:
@@ -449,27 +509,18 @@ def build(manifest_path: Path, images_dir: Path, partial: bool) -> None:
     with ThreadPoolExecutor(max_workers=workers) as pool:
         list(pool.map(make_thumb, jobs))
 
-    hidden = {"_path", "_raw_palette"}
-    catalog = [{key: value for key, value in item.items() if key not in hidden} for item in prepared]
-    real_count = sum(item["subset"] == "real" for item in catalog)
-    augmented_count = sum(item["subset"] == "augmented" for item in catalog)
-    payload = {
-        "count": len(catalog),
-        "real": real_count,
-        "augmented": augmented_count,
-        "license": "CC BY 3.0 (YouTube Creative Commons Attribution; attribution: Earthworks)",
-        "images": catalog,
-    }
-    (dist / "manifest.json").write_text(
-        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-        encoding="utf-8",
-    )
+    real_count = sum(item["subset"] == "real" for item in prepared)
+    augmented_count = sum(item["subset"] == "augmented" for item in prepared)
+    payload = pack_catalog(prepared)
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    (dist / "manifest.json").write_text(encoded, encoding="utf-8")
+    print(f"catalog json bytes: {len(encoded.encode('utf-8'))}")
 
-    counts = Counter(item["palette"] for item in catalog)
-    videos = len({item["video"] for item in catalog})
+    counts = Counter(item["palette"] for item in prepared)
+    videos = len({item["video"] for item in prepared})
     image_bytes = sum(item["_path"].stat().st_size for item in prepared)
     thumb_bytes = sum(job[1].stat().st_size for job in jobs)
-    print(f"images: {len(catalog)}")
+    print(f"images: {len(prepared)}")
     print(f"real: {real_count}")
     print(f"augmented: {augmented_count}")
     print(f"videos: {videos}")

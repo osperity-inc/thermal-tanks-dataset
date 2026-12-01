@@ -1,36 +1,20 @@
-const PALETTE_LABELS = {
-  grayscale: "Grayscale",
-  "false-color": "False color",
-  "black-hot": "Black-hot",
-  ironbow: "Ironbow",
-  rainbow: "Rainbow",
-};
-
-const OP_LABELS = {
-  hflip: "hflip",
-  rotate: "rotate",
-  crop_zoom: "crop_zoom",
-  scale_translate: "scale_translate",
-  photometric: "photometric",
-  blur: "blur",
-  sharpen: "sharpen",
-  noise: "noise",
-  invert: "invert",
-  ironbow: "ironbow",
-  rainbow: "rainbow",
-};
+const PAGE_SIZE = 96;
 
 const numberFormat = new Intl.NumberFormat("en-US");
 
 const grid = document.getElementById("grid");
 const empty = document.getElementById("empty");
+const more = document.getElementById("more");
 const countEl = document.getElementById("count");
 const clearBtn = document.getElementById("clear");
 const qInput = document.getElementById("q");
 const videoSelect = document.getElementById("video");
 const groupInput = document.getElementById("group");
-const toolbar = document.querySelector(".toolbar");
 const dialog = document.getElementById("lightbox");
+const panel = document.getElementById("filters-panel");
+const filterToggle = document.getElementById("filter-toggle");
+const filterClose = document.getElementById("filter-close");
+const filterBackdrop = document.getElementById("filter-backdrop");
 const lbImage = document.getElementById("lb-image");
 const lbTitle = document.getElementById("lb-title");
 const lbSource = document.getElementById("lb-source");
@@ -55,6 +39,7 @@ const state = {
   images: [],
   byFile: new Map(),
   visible: [],
+  cursor: 0,
   q: "",
   subset: "all",
   palette: "",
@@ -62,17 +47,20 @@ const state = {
   video: "",
   group: false,
   index: -1,
+  palettes: [],
+  opNames: [],
 };
 
 function paletteLabel(palette) {
-  return PALETTE_LABELS[palette] || palette;
+  if (palette === "false-color") return "False color";
+  if (palette === "black-hot") return "Black-hot";
+  if (!palette) return palette;
+  return palette.charAt(0).toUpperCase() + palette.slice(1);
 }
 
 function formatTime(totalSeconds) {
   const seconds = Number(totalSeconds) || 0;
-  const minutes = Math.floor(seconds / 60);
-  const remainder = seconds % 60;
-  return `${minutes}:${String(remainder).padStart(2, "0")}`;
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 function safeYoutube(value) {
@@ -92,14 +80,44 @@ function assetUrl(item, kind) {
   return `${folder}/${encodeURIComponent(item.file)}`;
 }
 
+function hydrate(data) {
+  state.palettes = data.pal;
+  state.opNames = data.ops;
+  const sources = data.sources.map(([video, title, name, url]) => ({ video, title, name, url }));
+  const images = data.items.map((row) => {
+    const [file, augmented, , width, height, paletteIndex, sourceIndex, time, mask, sha] = row;
+    const ops = [];
+    for (let bit = 0; bit < state.opNames.length; bit += 1) {
+      if (mask & (1 << bit)) ops.push(state.opNames[bit]);
+    }
+    const source = sources[sourceIndex];
+    return {
+      file,
+      subset: augmented ? "augmented" : "real",
+      w: width,
+      h: height,
+      palette: state.palettes[paletteIndex],
+      video: source.video,
+      title: source.title,
+      sourceName: source.name,
+      sourceUrl: source.url,
+      t: time,
+      ops,
+      sha,
+      origin: "",
+    };
+  });
+  data.items.forEach((row, index) => {
+    images[index].origin = images[row[2]].file;
+  });
+  return images;
+}
+
 function matchesIgnoring(item, ignore) {
   if (ignore !== "subset" && state.subset !== "all" && item.subset !== state.subset) return false;
   if (ignore !== "palette" && state.palette && item.palette !== state.palette) return false;
   if (ignore !== "video" && state.video && item.video !== state.video) return false;
-  if (ignore !== "ops" && state.ops.size > 0) {
-    const hasAny = item.ops.some((op) => state.ops.has(op));
-    if (!hasAny) return false;
-  }
+  if (ignore !== "ops" && state.ops.size > 0 && !item.ops.some((op) => state.ops.has(op))) return false;
   if (ignore !== "q" && state.q && !item.file.toLowerCase().includes(state.q)) return false;
   return true;
 }
@@ -114,12 +132,12 @@ function readUrl() {
   const subset = params.get("subset") || "all";
   state.subset = subset === "real" || subset === "augmented" ? subset : "all";
   const palette = params.get("palette") || "";
-  state.palette = Object.prototype.hasOwnProperty.call(PALETTE_LABELS, palette) ? palette : "";
+  state.palette = state.palettes.includes(palette) ? palette : "";
   state.ops = new Set(
     (params.get("ops") || "")
       .split(",")
       .map((op) => op.trim())
-      .filter((op) => Object.prototype.hasOwnProperty.call(OP_LABELS, op)),
+      .filter((op) => state.opNames.includes(op)),
   );
   state.video = params.get("video") || "";
   state.group = params.get("group") === "1";
@@ -133,12 +151,9 @@ function writeUrl() {
   if (state.ops.size) params.set("ops", [...state.ops].sort().join(","));
   if (state.video) params.set("video", state.video);
   if (state.group) params.set("group", "1");
-  if (state.index >= 0 && state.visible[state.index]) {
-    params.set("image", state.visible[state.index].file);
-  }
+  if (state.index >= 0 && state.visible[state.index]) params.set("image", state.visible[state.index].file);
   const query = params.toString();
-  const next = query ? `${location.pathname}?${query}` : location.pathname;
-  history.replaceState(null, "", next);
+  history.replaceState(null, "", query ? `${location.pathname}?${query}` : location.pathname);
 }
 
 function syncControls() {
@@ -160,33 +175,28 @@ function syncControls() {
 
 function countWhere(predicate) {
   let count = 0;
-  for (const item of state.images) {
-    if (predicate(item)) count += 1;
-  }
+  for (const item of state.images) if (predicate(item)) count += 1;
   return count;
 }
 
 function updateFacetCounts() {
   for (const node of document.querySelectorAll("[data-for='subset']")) {
     const value = node.dataset.value;
-    const count = countWhere(
-      (item) => (value === "all" || item.subset === value) && matchesIgnoring(item, "subset"),
+    node.textContent = numberFormat.format(
+      countWhere((item) => (value === "all" || item.subset === value) && matchesIgnoring(item, "subset")),
     );
-    node.textContent = numberFormat.format(count);
   }
   for (const node of document.querySelectorAll("[data-for='palette']")) {
     const value = node.dataset.value;
-    const count = countWhere(
-      (item) => (value === "" || item.palette === value) && matchesIgnoring(item, "palette"),
+    node.textContent = numberFormat.format(
+      countWhere((item) => (value === "" || item.palette === value) && matchesIgnoring(item, "palette")),
     );
-    node.textContent = numberFormat.format(count);
   }
   for (const node of document.querySelectorAll("[data-for='op']")) {
     const value = node.dataset.value;
-    const count = countWhere(
-      (item) => item.ops.includes(value) && matchesIgnoring(item, "ops"),
+    node.textContent = numberFormat.format(
+      countWhere((item) => item.ops.includes(value) && matchesIgnoring(item, "ops")),
     );
-    node.textContent = numberFormat.format(count);
   }
   const videoCounts = new Map();
   let videoTotal = 0;
@@ -203,13 +213,8 @@ function updateFacetCounts() {
 }
 
 function updateCount() {
-  const total = state.images.length;
-  const shown = state.visible.length;
-  countEl.textContent = `Showing ${numberFormat.format(shown)} of ${numberFormat.format(total)}`;
-  const filtered = Boolean(
-    state.q || state.palette || state.video || state.subset !== "all" || state.ops.size,
-  );
-  clearBtn.hidden = !filtered;
+  countEl.textContent = `Showing ${numberFormat.format(state.visible.length)} of ${numberFormat.format(state.images.length)}`;
+  clearBtn.hidden = !(state.q || state.palette || state.video || state.subset !== "all" || state.ops.size);
 }
 
 function renderCard(item, index) {
@@ -218,20 +223,18 @@ function renderCard(item, index) {
   button.className = "card";
   button.dataset.index = String(index);
   const kind = item.subset === "augmented" ? "Augmented" : "Real";
-  button.setAttribute(
-    "aria-label",
-    `${kind} ${item.file}, ${paletteLabel(item.palette)}, ${formatTime(item.t)}`,
-  );
+  button.setAttribute("aria-label", `${kind} ${item.file}, ${paletteLabel(item.palette)}, ${formatTime(item.t)}`);
 
   const thumb = document.createElement("span");
   thumb.className = "thumb";
+  thumb.style.setProperty("--ratio", `${item.w} / ${item.h}`);
   const badge = document.createElement("span");
   badge.className = item.subset === "augmented" ? "badge is-aug" : "badge";
   badge.textContent = kind;
   const image = document.createElement("img");
   image.alt = "";
   image.src = assetUrl(item, "thumbs");
-  image.loading = index < 12 ? "eager" : "lazy";
+  image.loading = index < 8 ? "eager" : "lazy";
   image.decoding = "async";
   image.width = item.w;
   image.height = item.h;
@@ -260,40 +263,60 @@ function renderCard(item, index) {
   return button;
 }
 
-function render() {
-  if (state.visible.length === 0) {
-    grid.replaceChildren();
-    empty.hidden = false;
+function resetGrid() {
+  state.cursor = 0;
+  grid.replaceChildren();
+  grid.removeAttribute("aria-busy");
+  delete grid.dataset.lastOrigin;
+  appendPage();
+}
+
+function appendPage() {
+  if (state.cursor >= state.visible.length) {
+    more.hidden = true;
+    empty.hidden = state.visible.length !== 0;
     return;
   }
   empty.hidden = true;
+  let end = Math.min(state.visible.length, state.cursor + PAGE_SIZE);
+  if (state.group && end < state.visible.length) {
+    const origin = state.visible[end - 1].origin;
+    while (end < state.visible.length && state.visible[end].origin === origin) end += 1;
+  }
   const fragment = document.createDocumentFragment();
   if (!state.group) {
-    state.visible.forEach((item, index) => fragment.append(renderCard(item, index)));
-  } else {
-    const groups = new Map();
-    state.visible.forEach((item, index) => {
-      const group = groups.get(item.origin) || [];
-      group.push({ item, index });
-      groups.set(item.origin, group);
-    });
-    for (const item of state.images) {
-      const members = groups.get(item.origin);
-      if (!members || members.rendered) continue;
-      members.rendered = true;
-      const section = document.createElement("section");
-      section.className = "group";
-      const title = document.createElement("h3");
-      title.className = "group-title";
-      title.textContent = `${item.title} · ${formatTime(item.t)} · ${item.origin}`;
-      const row = document.createElement("div");
-      row.className = "grid";
-      for (const member of members) row.append(renderCard(member.item, member.index));
-      section.append(title, row);
-      fragment.append(section);
+    for (let index = state.cursor; index < end; index += 1) {
+      fragment.append(renderCard(state.visible[index], index));
     }
+  } else {
+    let row = null;
+    let current = grid.dataset.lastOrigin || "";
+    for (let index = state.cursor; index < end; index += 1) {
+      const item = state.visible[index];
+      if (item.origin !== current || !row) {
+        if (item.origin === current && !row) {
+          row = grid.querySelector(".group:last-child .grid");
+        }
+        if (item.origin !== current || !row) {
+          const section = document.createElement("section");
+          section.className = "group";
+          const title = document.createElement("h3");
+          title.className = "group-title";
+          title.textContent = `${item.title} · ${formatTime(item.t)}`;
+          row = document.createElement("div");
+          row.className = "grid";
+          section.append(title, row);
+          fragment.append(section);
+          current = item.origin;
+        }
+      }
+      row.append(renderCard(item, index));
+    }
+    grid.dataset.lastOrigin = current;
   }
-  grid.replaceChildren(fragment);
+  grid.append(fragment);
+  state.cursor = end;
+  more.hidden = state.cursor >= state.visible.length;
 }
 
 function applyFilters(scroll) {
@@ -306,15 +329,12 @@ function applyFilters(scroll) {
     else if (dialog.open) dialog.close();
   }
   updateFacetCounts();
-  render();
+  resetGrid();
   updateCount();
   if (scroll) {
     const countRow = document.querySelector(".countrow");
     const top = countRow.getBoundingClientRect().top;
-    const offset = toolbar.offsetHeight + 8;
-    if (top < offset) {
-      window.scrollTo({ top: Math.max(0, window.scrollY + top - offset) });
-    }
+    if (top < 8) window.scrollTo({ top: Math.max(0, window.scrollY + top - 12) });
   }
 }
 
@@ -327,32 +347,27 @@ function onFilterChange() {
 
 function fillStats() {
   const real = state.images.filter((item) => item.subset === "real").length;
-  const augmented = state.images.filter((item) => item.subset === "augmented").length;
+  const augmented = state.images.length - real;
   const videos = new Set(state.images.map((item) => item.video)).size;
   document.getElementById("stat-real").textContent = numberFormat.format(real);
   document.getElementById("stat-augmented").textContent = numberFormat.format(augmented);
   document.getElementById("stat-all").textContent = numberFormat.format(state.images.length);
   document.getElementById("stat-videos").textContent = numberFormat.format(videos);
-  document.title = `Thermal tanks — ${numberFormat.format(real)} real frames and ${numberFormat.format(augmented)} augmentations`;
 }
 
 function fillVideos() {
   const groups = new Map();
   for (const item of state.images) {
     if (item.subset !== "real") continue;
-    const group = groups.get(item.video) || { title: item.title, count: 0 };
-    group.count += 1;
-    groups.set(item.video, group);
+    if (!groups.has(item.video)) groups.set(item.video, item.title);
   }
-  const entries = [...groups.entries()].sort((a, b) =>
-    a[1].title.localeCompare(b[1].title, "en", { sensitivity: "base" }),
-  );
+  const entries = [...groups.entries()].sort((a, b) => a[1].localeCompare(b[1], "en", { sensitivity: "base" }));
   videoSelect.options[0].dataset.title = "All source videos";
-  for (const [id, info] of entries) {
+  for (const [id, title] of entries) {
     const option = document.createElement("option");
     option.value = id;
-    option.dataset.title = info.title;
-    option.textContent = info.title;
+    option.dataset.title = title;
+    option.textContent = title;
     videoSelect.append(option);
   }
 }
@@ -364,8 +379,8 @@ function fillLightbox(item) {
   lbImage.alt = `${kind} ${item.title}, ${paletteLabel(item.palette)} frame`;
   lbImage.src = assetUrl(item, "images");
   lbPosition.textContent = `${numberFormat.format(state.index + 1)} of ${numberFormat.format(state.visible.length)}`;
-  lbSource.textContent = item.source_name;
-  const url = safeYoutube(item.source_url);
+  lbSource.textContent = item.sourceName;
+  const url = safeYoutube(item.sourceUrl);
   if (url) {
     lbLink.href = url;
     lbLink.hidden = false;
@@ -378,25 +393,22 @@ function fillLightbox(item) {
     lbOriginal.hidden = false;
     lbOriginal.dataset.file = item.origin;
     lbOpsRow.hidden = false;
-    lbOps.replaceChildren();
     const list = document.createElement("ul");
     list.className = "op-list";
     for (const op of item.ops) {
       const entry = document.createElement("li");
-      entry.textContent = OP_LABELS[op] || op;
+      entry.textContent = op;
       list.append(entry);
     }
-    if (item.aug) list.title = item.aug;
-    lbOps.append(list);
+    lbOps.replaceChildren(list);
   } else {
     lbOriginal.hidden = true;
-    lbOriginal.removeAttribute("data-file");
     lbOpsRow.hidden = true;
     lbOps.replaceChildren();
   }
   lbPalette.textContent = paletteLabel(item.palette);
   lbSize.textContent = `${item.w} × ${item.h}`;
-  lbSha.textContent = item.sha256;
+  lbSha.textContent = item.sha;
   lbLicense.textContent = "CC BY 3.0 · attribute Earthworks";
   prevBtn.disabled = state.index <= 0;
   nextBtn.disabled = state.index >= state.visible.length - 1;
@@ -407,7 +419,12 @@ function openAt(index) {
   fillLightbox(state.visible[index]);
   if (!dialog.open) dialog.showModal();
   writeUrl();
-  prefetchNeighbors();
+  for (const delta of [-1, 1]) {
+    const neighbor = state.visible[index + delta];
+    if (!neighbor) continue;
+    const image = new Image();
+    image.src = assetUrl(neighbor, "images");
+  }
 }
 
 function openFile(file) {
@@ -433,15 +450,6 @@ function step(delta) {
   openAt(next);
 }
 
-function prefetchNeighbors() {
-  for (const delta of [-1, 1]) {
-    const item = state.visible[state.index + delta];
-    if (!item) continue;
-    const image = new Image();
-    image.src = assetUrl(item, "images");
-  }
-}
-
 function openFromUrl() {
   const file = new URLSearchParams(location.search).get("image");
   if (!file) return;
@@ -459,13 +467,18 @@ function openFromUrl() {
   if (index >= 0) openAt(index);
 }
 
+function setFiltersOpen(open) {
+  panel.classList.toggle("is-open", open);
+  filterBackdrop.hidden = !open;
+  filterToggle.setAttribute("aria-expanded", String(open));
+}
+
 qInput.addEventListener("input", onFilterChange);
 videoSelect.addEventListener("change", onFilterChange);
 document.getElementById("filters").addEventListener("submit", (event) => {
   event.preventDefault();
   onFilterChange();
 });
-
 for (const button of subsetButtons) {
   button.addEventListener("click", () => {
     state.subset = button.dataset.subset || "all";
@@ -474,7 +487,6 @@ for (const button of subsetButtons) {
     writeUrl();
   });
 }
-
 for (const button of paletteButtons) {
   button.addEventListener("click", () => {
     state.palette = button.dataset.palette || "";
@@ -483,7 +495,6 @@ for (const button of paletteButtons) {
     writeUrl();
   });
 }
-
 for (const button of opButtons) {
   button.addEventListener("click", () => {
     const op = button.dataset.op;
@@ -494,13 +505,11 @@ for (const button of opButtons) {
     writeUrl();
   });
 }
-
 groupInput.addEventListener("change", () => {
   state.group = groupInput.checked;
-  render();
+  resetGrid();
   writeUrl();
 });
-
 clearBtn.addEventListener("click", () => {
   state.q = "";
   state.subset = "all";
@@ -511,33 +520,30 @@ clearBtn.addEventListener("click", () => {
   applyFilters(true);
   writeUrl();
 });
-
 grid.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-index]");
   if (!button) return;
   openAt(Number(button.dataset.index));
 });
-
 lbOriginal.addEventListener("click", () => {
-  const file = lbOriginal.dataset.file;
-  if (file) openFile(file);
+  if (lbOriginal.dataset.file) openFile(lbOriginal.dataset.file);
 });
-
 prevBtn.addEventListener("click", () => step(-1));
 nextBtn.addEventListener("click", () => step(1));
 document.getElementById("lb-close").addEventListener("click", () => dialog.close());
-
 dialog.addEventListener("click", (event) => {
   if (event.target === dialog) dialog.close();
 });
-
 dialog.addEventListener("close", () => {
   if (state.index === -1) return;
   state.index = -1;
   writeUrl();
 });
-
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && panel.classList.contains("is-open")) {
+    setFiltersOpen(false);
+    return;
+  }
   if (!dialog.open) return;
   if (event.key === "ArrowRight") {
     event.preventDefault();
@@ -547,11 +553,9 @@ document.addEventListener("keydown", (event) => {
     step(-1);
   }
 });
-
 copyBtn.addEventListener("click", async () => {
-  const value = lbSha.textContent || "";
   try {
-    await navigator.clipboard.writeText(value);
+    await navigator.clipboard.writeText(lbSha.textContent || "");
     copyBtn.textContent = "Copied";
   } catch {
     copyBtn.textContent = "Select the hash";
@@ -560,6 +564,14 @@ copyBtn.addEventListener("click", async () => {
     copyBtn.textContent = "Copy";
   }, 1400);
 });
+filterToggle.addEventListener("click", () => setFiltersOpen(!panel.classList.contains("is-open")));
+filterClose.addEventListener("click", () => setFiltersOpen(false));
+filterBackdrop.addEventListener("click", () => setFiltersOpen(false));
+
+const moreObserver = new IntersectionObserver((entries) => {
+  if (entries.some((entry) => entry.isIntersecting)) appendPage();
+}, { rootMargin: "600px" });
+moreObserver.observe(more);
 
 async function main() {
   let data;
@@ -571,11 +583,11 @@ async function main() {
     countEl.textContent = "The image catalog failed to load.";
     return;
   }
-  if (!data || !Array.isArray(data.images)) {
+  if (!data || !Array.isArray(data.items)) {
     countEl.textContent = "The image catalog failed to load.";
     return;
   }
-  state.images = data.images.map((item) => ({ ...item, ops: item.ops || [] }));
+  state.images = hydrate(data);
   state.byFile = new Map(state.images.map((item) => [item.file, item]));
   fillStats();
   fillVideos();

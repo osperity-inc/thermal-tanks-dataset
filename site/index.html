@@ -12,11 +12,13 @@
   <meta property="og:url" content="https://osperity-inc.github.io/thermal-tanks-dataset/">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to images</a>
+  <div class="page">
   <header class="site-header">
-    <div class="wrap header-grid">
+    <div class="header-grid">
       <div>
         <p class="eyebrow">Optical gas imaging · FLIR GF320</p>
         <h1>Thermal tanks</h1>
@@ -35,8 +37,14 @@
     </div>
   </header>
 
-  <div class="toolbar">
-    <div class="wrap">
+  <div class="layout">
+    <button type="button" id="filter-toggle" class="filter-toggle" aria-expanded="false" aria-controls="filters-panel">Filters</button>
+    <div id="filter-backdrop" class="filter-backdrop" hidden></div>
+    <aside id="filters-panel" class="filters-panel">
+      <div class="filters-head">
+        <h2>Filters</h2>
+        <button type="button" id="filter-close" class="close">Close</button>
+      </div>
       <form id="filters" role="search">
         <div class="field">
           <span id="subset-label">Subset</span>
@@ -86,11 +94,9 @@
           </div>
         </div>
       </form>
-    </div>
-  </div>
+    </aside>
 
   <main id="main">
-    <div class="wrap">
       <div class="countrow">
         <p id="count" class="countline" aria-live="polite">Loading catalog…</p>
         <div class="count-actions">
@@ -98,13 +104,22 @@
           <button type="button" id="clear" hidden>Clear filters</button>
         </div>
       </div>
-      <div id="grid" class="grid"></div>
+      <div id="grid" class="grid" aria-busy="true">
+        <div class="card skeleton"></div>
+        <div class="card skeleton"></div>
+        <div class="card skeleton"></div>
+        <div class="card skeleton"></div>
+        <div class="card skeleton"></div>
+        <div class="card skeleton"></div>
+        <div class="card skeleton"></div>
+        <div class="card skeleton"></div>
+      </div>
       <p id="empty" class="empty" hidden>No frames match this search or filter.</p>
-    </div>
+      <div id="more" class="more" hidden>Loading more…</div>
   </main>
+  </div>
 
   <footer>
-    <div class="wrap">
       <p>
         Images are © <a href="https://earthworks.org/">Earthworks</a> and licensed under
         <a rel="license" href="https://creativecommons.org/licenses/by/3.0/">Creative Commons Attribution 3.0 Unported (CC BY 3.0)</a>.
@@ -118,8 +133,8 @@
         (<a href="manifest.csv">manifest.csv</a>,
         <a href="https://github.com/osperity-inc/thermal-tanks-dataset/tree/main/augmented">augmented/</a>).
       </p>
-    </div>
   </footer>
+  </div>
 
   <dialog id="lightbox" aria-labelledby="lb-title">
     <div class="lb">
@@ -156,6 +171,5 @@
   <noscript>
     <p class="noscript">This gallery needs JavaScript to filter and open images. The files are in the repository under <code>images/</code>, with credits in <code>manifest.csv</code>.</p>
   </noscript>
-  <script src="app.js"></script>
 </body>
 </html>
