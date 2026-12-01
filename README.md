@@ -11,6 +11,12 @@ This curated set was built on 2026-12-01 from the reviewer-approved reference fr
   - palettes: grayscale OGI: 165, false-color OGI (ironbow/rainbow): 3
 - `manifest.csv` — one row per image: filename, source_url (YouTube link with timestamp), source_name, license, width, height, sha256, kind, palette, flag
 
+## Augmented set
+
+[`augmented/`](augmented/) has 840 images derived from these 168 real frames, five variants of each frame. They are transformed copies (flip, small rotation, crop, brightness, and similar), not new camera frames. The manifest, method, and contact sheets are in that folder.
+
+Do not split train and test across the same source video. Keep every real frame from a video, and all five augmentations of those frames, on the same side of the split.
+
 ## License and attribution
 
 All frames are stills from videos published by **Earthworks** (https://www.youtube.com/@EarthworksAction) on YouTube under the **Creative Commons Attribution 3.0 (CC BY 3.0)** license (https://creativecommons.org/licenses/by/3.0/). Attribution: "Earthworks, CC BY 3.0". Each image's exact source video and timestamp is in `manifest.csv`. Frames were cropped/re-encoded; no other changes were made. Only CC BY-licensed videos are included.
